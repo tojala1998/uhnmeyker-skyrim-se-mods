@@ -1,0 +1,17 @@
+; Movement Tweaks - settings. You can also pick the walk speed in the game: Mod Configuration > Movement Tweaks.
+; 1 = usual walk, 2 = faster walk, 3 = jog
+walk = 1
+; how far each one is between the usual walk (0) and your run (1)
+faster = 0.15
+jog = 0.75
+; 1 = no FOV change when sprinting in third person
+steady sprint = 1
+; sprint speed in percent of Skyrim's own (100 to 200), and the seconds it takes to speed up and slow down
+sprint speed = 100
+sprint start = 0.5
+sprint stop = 0.4
+; how much of the camera bobbing to keep when sprinting in third person, in percent (0 = none, 100 = all)
+sprint camera = 100
+; the sprint button: 1 = sprint while you hold it, 0 = press once (stopping, pulling the stick back or pressing again ends it)
+hold to sprint keyboard = 1
+hold to sprint controller = 0

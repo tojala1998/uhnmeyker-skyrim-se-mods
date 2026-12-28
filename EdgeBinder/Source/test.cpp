@@ -1,0 +1,18 @@
+#define TEST
+#include "EdgeBinder.cpp"
+#include <map>
+#include <string>
+static std::map<std::string, Value> vars; static bool G(View*, Value* v, const char* p) { auto i = vars.find(p); if (i == vars.end()) return false; *v = i->second; return true; } static bool SV(View*, const char* p, const Value& v, uint32_t) { vars[p] = v; return true; }
+static void Tab(std::initializer_list<std::pair<const char*, double>> l) { vars.clear(); for (auto& q : l) { Value v; v.type = 3; v.u.number = q.second; vars[std::string(T) + q.first] = v; } }
+static int called; static void Orig(void*, View*) { called++; }
+static DWORD WINAPI fakeGet(DWORD, XState*) { return 1167; }
+int main() { out = stdout; realGet = fakeGet;
+ { uint8_t r[78] = { 0x31, 1, 0, 255, 128, 127, 10, 200, 0, 0x20 | 3, 1 | 0x40, 0x40 | 0x20 }; Gamepad g; uint8_t e; bool ok = Parse(r, true, g, e); printf("parse %d: buttons %04x (want 114a) lt %d rt %d lx %d ly %d rx %d ry %d extras %x (want 9)\n", ok, g.buttons, g.lt, g.rt, g.lx, g.ly, g.rx, g.ry, e); actsAs[0] = 8; Copies(g, e); printf("copy R2: rt %d extras %x (want 255, 8)\n", g.rt, e); actsAs[0] = 0;
+   uint8_t u[64] = { 1, 128, 0, 0, 255, 7, 8, 0, 0x88, 0, 0x90 }; Parse(u, false, g, e); printf("usb: %04x (want 8000) ly %d ry %d lt %d rt %d extras %x (want 6)\n", g.buttons, g.ly, g.ry, g.lt, g.rt, e);
+   printf("crc %08x (want cbf43926)\n", Crc(0, (const uint8_t*)"123456789", 9)); static uint8_t o[600]; DWORD rl = RumbleReport(o, true, 9, 7); printf("rumble len %lu, %02x %02x %02x %02x %02x %02x %02x (want 31 00 10 02 07 09 04)\n", rl, o[0], o[1], o[2], o[3], o[5], o[6], o[41]); }
+ CloseHandle(CreateThread(nullptr, 0, Read, nullptr, 0, nullptr)); XState st{}; int changes = 0, n = 0; uint32_t last = 0; Gamepad lo{}, hi{}; for (int i = 0; i < 200; i++) { Sleep(10); if (GetState(0, &st) == 0) { n++; AcquireSRWLockShared(&padLock); Gamepad p = pad; ReleaseSRWLockShared(&padLock); if (packets != last) { last = packets; changes++; } hi.buttons |= p.buttons; if (p.lx < lo.lx) lo.lx = p.lx; if (p.lx > hi.lx) hi.lx = p.lx; if (p.rx < lo.rx) lo.rx = p.rx; if (p.rx > hi.rx) hi.rx = p.rx; } }
+ printf("live: %d of 200 reads, %d changes, buttons seen %04x, left stick %d..%d, right stick %d..%d, hidden when not in front %d, user 1 -> %lu\n", n, changes, hi.buttons, lo.lx, hi.lx, lo.rx, hi.rx, !st.pad.buttons, GetState(1, &st)); void* vt[0x20] = {}; vt[0x11] = (void*)G; vt[0x10] = (void*)SV; View v{ vt }; bool s, x; Connected(s, x); printf("real check: PlayStation %d Xbox %d\n", s, x);
+ for (int old = 0; old < 2; old++) { if (old) Tab({ { "PLATFORM_PC", 0 }, { "PLATFORM_360", 1 }, { "PLATFORM_PS3", 2 } }); else Tab({ { "PLATFORM_PC", 0 }, { "PLATFORM_PC_GAMEPAD", 1 }, { "PLATFORM_360", 2 }, { "PLATFORM_PS3", 3 }, { "PLATFORM_PROSPERO", 5 } }); for (LONG q : { 1, 1, 0, 0, 1 }) { ps = q; Pictures(&v); } }
+ for (LONG c : { 2, 1, 0 }) { choice = c; ps = c == 1 ? 0 : 1; Pictures(&v); }
+ { FILE* q = fopen("set.txt", "w"); fputs("; note\nbuttons = 2\n", q); fclose(q); wcscpy(settings, L"set.txt"); ReadChoice(); printf("read choice %ld\n", choice); choice = 0; } vars.clear(); Pictures(&v); printf("choose: ps joins %ld, xbox joins %ld, ps leaves %ld, xbox leaves %ld, none %ld\n", Choose(1,0,0,0,0), Choose(1,1,1,0,1), Choose(0,1,1,1,1), Choose(1,0,1,1,0), Choose(0,0,1,0,1));
+ uint8_t* c = Near((uint8_t*)main); uint8_t* f = c + 48; uint8_t o[14] = { 0xFF, 0x25 }; void* t = (void*)Orig; memcpy(o + 6, &t, 8); memcpy(f, o, 14); c[40] = 0xE9; int32_t d = (int32_t)(f - (c + 45)); memcpy(c + 41, &d, 4); printf("hook %d\n", Redirect(c + 40, 0xE9, c, (void*)Tell1, next1)); ((Tell_t)(c + 40))(nullptr, &v); ((Tell_t)(c + 40))(nullptr, nullptr); printf("original ran %d times\n", called); }

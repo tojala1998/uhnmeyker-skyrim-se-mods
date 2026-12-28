@@ -1,0 +1,30 @@
+#include "MovementTweaks.cpp"
+static uint8_t pl[0x1000], h[0x100], data[0x40], ui0[0x200], ev[0x40]; static void *me = pl, *uip = ui0; static int fails;
+static void check(const char* w, bool ok) { printf("  %-78s %s\n", w, ok ? "ok" : "FAIL"); if (!ok) fails++; }
+static void gameSprint(void*, void* e, void*) { if (At<float>(e, 0x28) != 0 && At<float>(e, 0x2C) == 0) Wants() ^= 1; }                    // the game's own rule
+static void gameStick(void*, void* e, void* d) { At<float>(d, 0) = At<float>(e, 0x28); At<float>(d, 4) = At<float>(e, 0x2C); }
+static void press(uint32_t dev, uint32_t key, float v, float t) { At<uint32_t>(ev, 8) = dev; At<uint32_t>(ev, 0x20) = key; At<float>(ev, 0x28) = v; At<float>(ev, 0x2C) = t; SprintKey(h, ev, data); }
+static void tap(uint32_t dev, uint32_t key) { press(dev, key, 1, 0); press(dev, key, 1, 0.05f); press(dev, key, 0, 0.1f); }
+static void stick(float x, float y) { At<uint32_t>(ev, 8) = 2; At<float>(ev, 0x28) = x; At<float>(ev, 0x2C) = y; Stick(h, ev, data); }
+static bool on() { return Wants() & 1; }
+// Toggle POV: the game's rules from 0x8FDD20, only what matters here
+static void *povName, *otherName, *isName; static uint8_t list[0x100]; static void* listp = list; static void* nameOf(void*) { return &isName; } static void* vt[3] = { nullptr, nullptr, (void*)nameOf };
+static void gameView(void* s, void* e, void*) { float v = At<float>(e, 0x28), t = At<float>(e, 0x2C); if (isName != povName) return; if (v != 0 && t == 0) { At<float>(s, 0x6C) = 0; At<uint8_t>(s, 0xC2) = 1; return; } if (v == 0 && At<uint8_t>(s, 0xC2)) { if (At<float>(s, 0x6C) == 0) { At<float>(s, 0x64) = At<float>(s, 0x58); At<uint8_t>(s, 0xBD) = 1; At<float>(s, 0x6C) = 3.4e38f; } At<uint8_t>(s, 0xC2) = 0; } }
+int main() { logFile = stdout; player = &me; ui = &uip; nextSprintKey = gameSprint; nextStick = gameStick;
+	puts("controller, press once:"); stick(0, 1); tap(2, 0x40); check("L3 starts a sprint and letting go keeps it", on()); for (int i = 0; i < 50; i++) { stick(0.3f, 0.9f); SprintLetGo(); } check("keeps going while the stick is forward", on());
+	stick(0.9f, 0.05f); stick(0.9f, -0.2f); check("sideways alone doesn't end it here", on()); stick(0, -0.6f); check("pulling back ends it", !on()); stick(0, 1); check("and it stays off afterwards", !on());
+	tap(2, 0x40); stick(0, 1); check("L3 starts the next one", on()); tap(2, 0x40); check("L3 again ends it", !on());
+	stick(0, -1); tap(2, 0x40); for (int i = 0; i < 20; i++) stick(0, -1); check("started toward the camera: goes on", on()); stick(0, 1); stick(0, -1); check("then forward and back: ends", !on()); check("the game still gets the stick", At<float>(data, 4) == -1);
+	puts("controller, hold:"); holdPad = true; press(2, 0x40, 1, 0); check("held: sprinting", on()); stick(0, 1); stick(0, -1); check("held: the stick doesn't end it", on()); for (int i = 0; i < 9; i++) SprintLetGo(); check("held: not taken for a missed release", on()); press(2, 0x40, 0, 1); check("let go: ends", !on()); holdPad = false;
+	puts("keyboard, hold:"); press(0, 0x38, 1, 0); check("held: sprinting", on()); press(0, 0x38, 0, 1); check("let go: ends", !on()); Wants() |= 1; press(0, 0x38, 1, 0); check("pressed during a controller sprint: goes on", on()); press(0, 0x38, 0, 1); check("let go: ends", !on());
+	press(0, 0x38, 1, 0); for (int i = 0; i < 2; i++) SprintLetGo(); check("release swallowed by a menu, two frames: still on", on()); SprintLetGo(); check("third frame: ended", !on());
+	puts("keyboard, press once:"); holdKeys = false; tap(0, 0x38); check("one press starts it", on()); tap(0, 0x38); check("the next ends it", !on()); check("other bits next to the switch untouched", (Wants() = 0xFE, tap(2, 0x40), Wants() == 0xFF) && (tap(2, 0x40), Wants() == 0xFE));
+	puts("Toggle POV:"); static uint8_t st[0x200]; int a, b; povName = &a; otherName = &b; At<void*>(list, 0x70) = povName; events = &listp; nextView = gameView; At<void*>(ev, 0) = vt; isName = povName;
+	auto pov = [&](float held, float move) { At<uint8_t>(st, 0xBD) = 0; At<float>(st, 0x54) = 0.5f; At<float>(st, 0x58) = 0.5f; At<float>(ev, 0x28) = 1; At<float>(ev, 0x2C) = 0; View(st, ev, data); At<float>(st, 0x6C) += move; At<float>(st, 0x58) += move; At<float>(ev, 0x28) = 0; At<float>(ev, 0x2C) = held; View(st, ev, data); return At<uint8_t>(st, 0xBD) == 1; };
+	check("still tap switches", pov(0.1f, 0)); check("tap with the stick nudged switches", pov(0.1f, 0.03f)); check("and comes back at the distance from before", At<float>(st, 0x64) == 0.5f); check("hold and move stays a zoom", !pov(0.8f, 0.3f)); check("long still press switches as before", pov(0.8f, 0));
+	isName = otherName; At<float>(st, 0x6C) = 5; At<uint8_t>(st, 0xC2) = 1; At<float>(ev, 0x28) = 0; At<float>(ev, 0x2C) = 0.1f; View(st, ev, data); check("other buttons left alone", At<float>(st, 0x6C) == 5);
+	puts("hooks on the game's own file:"); FILE* f = fopen(getenv("SKYRIM_EXE"), "rb"); static uint8_t hd[4096]; fread(hd, 1, 4096, f); auto nt = (IMAGE_NT_HEADERS64*)(hd + ((IMAGE_DOS_HEADER*)hd)->e_lfanew); uint8_t* g = (uint8_t*)VirtualAlloc(nullptr, nt->OptionalHeader.SizeOfImage, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE); auto sc = IMAGE_FIRST_SECTION(nt);
+	for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) { fseek(f, sc[i].PointerToRawData, SEEK_SET); fread(g + sc[i].VirtualAddress, 1, sc[i].SizeOfRawData, f); } fclose(f);
+	auto fix = [&](uint32_t t, int k) { void** p = (void**)(g + t) + k; *p = g + ((uint64_t)*p - 0x140000000); }; fix(kSprintTable, 6); fix(kMoveTable, 4); fix(kViewTable, 6);
+	bool hk = HookSprintKey(g), hv = HookView(g); check("sprint button and stick", hk && ((void**)(g + kSprintTable))[6] == (void*)SprintKey && ((void**)(g + kMoveTable))[4] == (void*)Stick && (uint8_t*)nextSprintKey == g + kSprintKey && (uint8_t*)nextStick == g + kMoveStick); check("Toggle POV", hv && (uint8_t*)nextView == g + kViewKey);
+	wcscpy(settingsPath, L"MovementTweaks.txt"); holdKeys = false; holdPad = true; ReadSettings(); check("settings read: keyboard hold, controller press once", holdKeys && !holdPad); printf("%d failed\n", fails); fflush(stdout); _exit(fails); }
