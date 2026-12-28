@@ -2,6 +2,8 @@
 
 Borderless window at the main screen's current size, with nothing written to the ini files.
 
+- With [SSE Display Tweaks](https://www.nexusmods.com/skyrimspecialedition/mods/34705) installed, it also sets a frame rate limit at each start: just under the refresh rate on a VRR screen, 60 otherwise.
+- For a lower limit of your own, put `AutoBorderless.txt` next to the plugin with the line `highest frame rate = 80`.
 - Needs Intel's `igcl_api.h` (Intel Graphics Control Library) next to the source to build. It is Intel's file, so it is not included.
 
 ## Building

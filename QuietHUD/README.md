@@ -1,6 +1,6 @@
 # Quiet HUD
 
-Health, magicka and stamina bars fade as soon as they are full; optional hidden crosshair.
+Health, magicka and stamina bars fade as soon as they are full; optional hidden crosshair, which can come back while you aim a bow or crossbow.
 
 - `build.py` patches the `hudmenu.swf` from your own SkyUI install. The patched file is not included.
 - Usage: `python build.py <your hudmenu.swf> <output.swf>`

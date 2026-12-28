@@ -163,20 +163,27 @@ static int FrameLimit(const wchar_t* screen, float refresh) {
 		}
 	Vrr v; if (found) v = AskIntel(target); if (!v.yes) { Vrr n = AskNvidia(screen); if (n.yes) v = n; }
 	float top = v.high > 0 && v.high < refresh ? v.high : refresh; int limit = v.yes ? (int)(top + 0.5f) - (top > 100 ? 4 : 3) : 60; if (limit < 30) limit = 60;
+	if (refresh < 76) limit = (int)(refresh * 1.1f + 0.5f);                      // V-Sync sets the pace there; a limit just under the refresh rate would skip a refresh now and then
 	char range[48] = ""; if (v.high > 0) snprintf(range, sizeof range, ", range %.0f-%.0f Hz", v.low, v.high);
 	Log("frame limit %d: screen %ls at %.2f Hz, VRR %s (answered by %s%s)", limit, screen, refresh, v.yes ? "yes" : "no", v.who, range); return limit;
+}
+// The player's own cap: AutoBorderless.txt next to this plugin, "highest frame rate = 80". No file, no number or 0 means no cap. It only ever lowers the limit.
+static int OwnCap(const wchar_t* file) {
+	FILE* f = _wfopen(file, L"r"); if (!f) return 0; char l[200]; int n = 0; while (fgets(l, sizeof l, f)) sscanf(l, " highest frame rate = %d", &n); fclose(f);
+	if (n && n < 30) { Log("your cap of %d is too low, 30 is the lowest: not used", n); n = 0; } return n;
 }
 // SSE Display Tweaks keeps the frame rate. It loads after this and reads this extra file on top of its own settings.
 static void SetFrameLimit(const wchar_t* screen, float refresh) {
 	wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH - 70); wchar_t* e = wcsrchr(p, L'\\'); if (!e) return; wcscpy(e + 1, L"Data\\SKSE\\Plugins\\SSEDisplayTweaks.dll"); if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) return;
-	int limit = FrameLimit(screen, refresh); wcscpy(e + 1, L"Data\\SKSE\\Plugins\\SSEDisplayTweaks_custom.ini"); FILE* f = _wfopen(p, L"w"); if (!f) { Log("frame limit: the settings file couldn't be written"); return; }
-	fprintf(f, "# Written by Auto Borderless each time the game starts, to fit the screen it opens on. Your own settings go in SSEDisplayTweaks.ini.\n[Render]\nFramerateLimit=%d\n", limit); fclose(f);
+	int limit = FrameLimit(screen, refresh); wcscpy(e + 1, L"Data\\SKSE\\Plugins\\AutoBorderless.txt"); int cap = OwnCap(p); if (cap && cap < limit) { limit = cap; Log("frame limit lowered to %d: your own cap in AutoBorderless.txt", cap); }
+	wcscpy(e + 1, L"Data\\SKSE\\Plugins\\SSEDisplayTweaks_custom.ini"); FILE* f = _wfopen(p, L"w"); if (!f) { Log("frame limit: the settings file couldn't be written"); return; }
+	fprintf(f, "# Written by Auto Borderless each time the game starts, to fit the screen it opens on. Your own frame rate cap goes in AutoBorderless.txt, other settings in SSEDisplayTweaks.ini.\n[Render]\nFramerateLimit=%d\n", limit); fclose(f);
 }
 
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor) return false;
 	wchar_t p[MAX_PATH]; if (SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p) == S_OK && wcslen(p) < 180) { wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\AutoBorderless.log"); logFile = _wfopen(p, L"w"); }
-	Log("Auto Borderless 1.4.0");
+	Log("Auto Borderless 1.7.0");
 	if (!AllowWindowsKey(0, IID_IDirectInput8A, &SetCoop<0>) || !AllowWindowsKey(1, IID_IDirectInput8W, &SetCoop<1>)) Log("couldn't unblock the Windows key");
 	CloseHandle(CreateThread(nullptr, 0, WatchFocus, nullptr, 0, nullptr));
 	// Without this, Windows display scaling would enlarge the window past the screen. Fails harmlessly if already set.

@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
+#include <cmath>
 
 struct SKSEInterface { uint32_t skseVersion, runtimeVersion, editorVersion, isEditor; void* (*QueryInterface)(uint32_t); uint32_t (*GetPluginHandle)(); uint32_t (*GetReleaseIndex)(); };
 constexpr uint32_t kRuntime17 = (1u << 24) | (7u << 16) | (104u << 4);
@@ -141,11 +142,11 @@ static void CheckHeld() {                                                       
 // ---------------------------------------------------------------- sprint button
 constexpr uint32_t kSprintTable = 0x1935208, kSprintKey = 0x7B3B40, kMoveTable = 0x19351C8, kMoveStick = 0x7B38C0, kViewTable = 0x18ECC90, kViewKey = 0x8FDD20, kEvents = 0x32048D0;
 static volatile bool holdKeys = true, holdPad = false; static Key_t nextSprintKey, nextStick, nextView;
-static bool sprintHeld, forwardSeen, sawPull, sawTap; static uint32_t sprintDevice, sprintKey; static int sprintMissed;
+static bool sprintHeld, forwardSeen, sawPull, sawTap, sawEase, reached; static volatile float sprintLimit = 0.6f; static ULONGLONG sprintSince; static uint32_t sprintDevice, sprintKey; static int sprintMissed;
 static uint8_t& Wants() { return At<uint8_t>(*player, 0xBED); }                             // bit 0: the player wants to sprint; the game clears it when you stop
 static void SprintKey(void* self, void* e, void* data) {
 	if (!player || !*player) { nextSprintKey(self, e, data); return; } float value = At<float>(e, 0x28), time = At<float>(e, 0x2C); uint32_t device = At<uint32_t>(e, 8); bool hold = device == 2 ? holdPad : holdKeys;
-	if (value != 0 && time == 0) { forwardSeen = false; sprintHeld = hold; sprintDevice = device; sprintKey = At<uint32_t>(e, 0x20); sprintMissed = 0; if (hold && (Wants() & 1)) return; }       // held: a press never ends a sprint
+	if (value != 0 && time == 0) { forwardSeen = reached = false; sprintSince = GetTickCount64(); sprintHeld = hold; sprintDevice = device; sprintKey = At<uint32_t>(e, 0x20); sprintMissed = 0; if (hold && (Wants() & 1)) return; }       // held: a press never ends a sprint
 	else if (value == 0 && sprintHeld && device == sprintDevice) { sprintHeld = false; Wants() &= ~1; }
 	nextSprintKey(self, e, data);
 }
@@ -157,7 +158,13 @@ static void Stick(void* self, void* e, void* data) {
 		float y = At<float>(e, 0x2C); if (!(Wants() & 1)) forwardSeen = false; else if (y > -0.1f) forwardSeen = true;        // a sprint started toward the camera goes on until the stick has been forward once
 		else if (y < -0.35f && forwardSeen) { forwardSeen = false; Wants() &= ~1; if (!sawPull) { sawPull = true; Log("first sprint ended by pulling the stick back"); } }
 	}
-	nextStick(self, e, data);
+	nextStick(self, e, data); if (!player || !*player || !(Wants() & 1)) { reached = false; return; }
+	float &x = At<float>(data, 0), &y = At<float>(data, 4), n = sqrtf(x * x + y * y); if (!(n > 0)) return;       // a sprint has one speed: the game would slow it with the stick and keep the animation, down to running on the spot
+	if (!sprintHeld) {                                                                          // eased below the limit: the sprint ends and the stick sets the speed again. Clicking L3 nudges the stick, so not in the first moment, nor before it has been past the limit
+		if (n >= sprintLimit + 0.03f) { if (GetTickCount64() - sprintSince > 300) reached = true; } else if (reached && n < sprintLimit) { reached = false; Wants() &= ~1; if (!sawPull) { sawPull = true; Log("first sprint ended by easing the stick to %.0f%%", 100 * n); } return; }
+	}
+	if (n >= 1) return;
+	if (n < 0.9f && !sawEase) { sawEase = true; Log("first sprint kept at full speed with the stick at %.0f%%", 100 * n); } x /= n; y /= n;
 }
 
 // ---------------------------------------------------------------- Toggle POV in third person
@@ -174,11 +181,11 @@ static void View(void* self, void* e, void* data) {
 static void ReadSettings() {
 	FILE* f = _wfopen(settingsPath, L"rb"); if (!f) { Log("no settings file, usual walk"); return; } char b[256];
 	while (fgets(b, sizeof b, f)) {
-		float x; int n; if (b[0] == ';') continue; if (sscanf(b, "steady sprint = %d", &n) == 1) steady = n != 0; if (sscanf(b, "hold to sprint keyboard = %d", &n) == 1) holdKeys = n != 0; if (sscanf(b, "hold to sprint controller = %d", &n) == 1) holdPad = n != 0; if (sscanf(b, "walk = %d", &n) == 1 && n >= 1 && n <= 3) walk = n;
+		float x; int n; if (b[0] == ';') continue; if (sscanf(b, "steady sprint = %d", &n) == 1) steady = n != 0; if (sscanf(b, "hold to sprint keyboard = %d", &n) == 1) holdKeys = n != 0; if (sscanf(b, "hold to sprint controller = %d", &n) == 1) holdPad = n != 0; if (sscanf(b, "sprint stick limit = %d", &n) == 1 && n >= 10 && n <= 95) sprintLimit = n / 100.f; if (sscanf(b, "walk = %d", &n) == 1 && n >= 1 && n <= 3) walk = n;
 		else if (sscanf(b, "faster = %f", &x) == 1 && x >= 0 && x <= 1) share[2] = x; else if (sscanf(b, "jog = %f", &x) == 1 && x >= 0 && x <= 1) share[3] = x;
 		if (sscanf(b, "sprint speed = %d", &n) == 1 && n >= 100 && n <= 200) sprintGain = n / 100.f; else if (sscanf(b, "sprint camera = %d", &n) == 1 && n >= 0 && n <= 100) bobbing = n / 100.f; else if (sscanf(b, "sprint start = %f", &x) == 1 && x >= 0 && x <= 3) easeIn = x; else if (sscanf(b, "sprint stop = %f", &x) == 1 && x >= 0 && x <= 3) easeOut = x;
 	}
-	fclose(f); wanted = share[walk]; Log("walk speed %d: %.0f%% of the way to a run; third-person sprint FOV change %s; sprint %.0f%%, eased over %.2f s in and %.2f s out, %.0f%% of its camera movement", walk, 100 * wanted, steady ? "off" : "on", 100 * sprintGain, easeIn, easeOut, 100 * bobbing); Log("sprint button: %s on keyboard and mouse, %s on a controller", holdKeys ? "hold" : "press once", holdPad ? "hold" : "press once");
+	fclose(f); wanted = share[walk]; Log("walk speed %d: %.0f%% of the way to a run; third-person sprint FOV change %s; sprint %.0f%%, eased over %.2f s in and %.2f s out, %.0f%% of its camera movement", walk, 100 * wanted, steady ? "off" : "on", 100 * sprintGain, easeIn, easeOut, 100 * bobbing); Log("sprint button: %s on keyboard and mouse, %s on a controller, ends below %.0f%% of the stick", holdKeys ? "hold" : "press once", holdPad ? "hold" : "press once", 100 * sprintLimit);
 }
 static DWORD WINAPI Watch(void*) {
 	WIN32_FILE_ATTRIBUTE_DATA a; FILETIME used = {}, last = {}; if (GetFileAttributesExW(settingsPath, GetFileExInfoStandard, &a)) used = last = a.ftLastWriteTime;
@@ -238,7 +245,7 @@ static bool HookView(uint8_t* base) {
 }
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor || skse->runtimeVersion != kRuntime17) return false; InitializeCriticalSection(&lock);
-	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\MovementTweaks.log"); logFile = _wfopen(p, L"w"); Log("Movement Tweaks 1.3.0");
+	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\MovementTweaks.log"); logFile = _wfopen(p, L"w"); Log("Movement Tweaks 1.3.1");
 	uint8_t* base = (uint8_t*)GetModuleHandleW(nullptr); uint32_t a = Address(kIdPlayer), b = Address(kIdUI); if (!a || !b) { Log("Address Library entry not found, not loading"); return false; }
 	player = (void**)(base + a); ui = (void**)(base + b); GetModuleFileNameW(nullptr, settingsPath, MAX_PATH); wcscpy(wcsrchr(settingsPath, L'\\') + 1, L"Data\\SKSE\\Plugins\\MovementTweaks.txt"); ReadSettings();
 	bool s = HookSpeeds(base), k = HookKeys(base), f = HookFov(base), q = HookSprint(base), c = HookThird(base), b2 = HookSprintKey(base), v = HookView(base); Log("sprint button: %s", b2 ? "ready" : "OFF, the game's code isn't as expected"); Log("Toggle POV: %s", v ? "ready" : "OFF, the game's code isn't as expected"); Log("sprint camera: %s", c ? "ready" : "OFF, the game's code isn't as expected"); Log("sprint speed: %s", q ? "ready" : "OFF, the game's code isn't as expected"); Log("walk speeds: %s", s ? "ready" : "OFF, the game's code isn't as expected"); Log("run key: %s", k ? "ready" : "OFF, the game's code isn't as expected");

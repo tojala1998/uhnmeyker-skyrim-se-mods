@@ -13,6 +13,7 @@ int _sprintId = -1
 int _bobId = -1
 int _holdKeysId = -1
 int _holdPadId = -1
+int _limitId = -1
 bool _holdKeys = true
 bool _holdPad = false
 
@@ -34,7 +35,7 @@ endFunction
 function WriteNumber(string name, int value, int digits = 1)
 	string text = MiscUtil.ReadFromFile(ListFile)
 	if text == ""
-		text = "; Movement Tweaks\nwalk = 1\nfaster = 0.15\njog = 0.75\nsteady sprint = 1\nsprint speed = 130\nsprint start = 0.5\nsprint stop = 0.4\nsprint camera = 35\nhold to sprint keyboard = 1\nhold to sprint controller = 0\n"
+		text = "; Movement Tweaks\nwalk = 1\nfaster = 0.15\njog = 0.75\nsteady sprint = 1\nsprint speed = 130\nsprint start = 0.5\nsprint stop = 0.4\nsprint camera = 35\nhold to sprint keyboard = 1\nhold to sprint controller = 0\nsprint stick limit = 60\n"
 	endIf
 	int at = StringUtil.Find(text, name)
 	if at > 0
@@ -64,6 +65,7 @@ event OnPageReset(string page)
 	_bobId = AddSliderOption("Camera bobbing", ReadNumber("sprint camera = ", 35, 3), "{0}%")
 	_holdKeysId = AddToggleOption("Hold to sprint: keyboard and mouse", _holdKeys)
 	_holdPadId = AddToggleOption("Hold to sprint: controller", _holdPad)
+	_limitId = AddSliderOption("Sprint ends when the stick is below", ReadNumber("sprint stick limit = ", 60, 2), "{0}%")
 	AddHeaderOption("Shield")
 	_shieldId = AddToggleOption("Shield comes off with your weapon", !_keepShield)
 	AddHeaderOption("Camera")
@@ -114,6 +116,11 @@ event OnOptionSliderOpen(int option)
 		SetSliderDialogDefaultValue(35)
 		SetSliderDialogRange(0, 100)
 		SetSliderDialogInterval(5)
+	elseIf option == _limitId
+		SetSliderDialogStartValue(ReadNumber("sprint stick limit = ", 60, 2))
+		SetSliderDialogDefaultValue(60)
+		SetSliderDialogRange(10, 95)
+		SetSliderDialogInterval(5)
 	endIf
 endEvent
 
@@ -125,6 +132,9 @@ event OnOptionSliderAccept(int option, float value)
 		string was = ReadNumber("sprint camera = ", 35, 3) as string
 		WriteNumber("sprint camera = ", value as int, StringUtil.GetLength(was))
 		SetSliderOptionValue(option, value, "{0}%")
+	elseIf option == _limitId
+		WriteNumber("sprint stick limit = ", value as int, 2)
+		SetSliderOptionValue(option, value, "{0}%")
 	endIf
 endEvent
 
@@ -135,6 +145,10 @@ event OnOptionHighlight(int option)
 	endIf
 	if option == _sprintId
 		SetInfoText("How fast you sprint, with the animation to match. 100% is Skyrim's own speed. Only you, not other people.")
+		return
+	endIf
+	if option == _limitId
+		SetInfoText("Controller, with hold to sprint off: you keep full sprint speed until you ease the stick below this much of its travel. Then the sprint ends.")
 		return
 	endIf
 	if option == _bobId

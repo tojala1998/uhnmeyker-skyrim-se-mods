@@ -15,3 +15,5 @@ sprint camera = 100
 ; the sprint button: 1 = sprint while you hold it, 0 = press once (stopping, pulling the stick back or pressing again ends it)
 hold to sprint keyboard = 1
 hold to sprint controller = 0
+; ends a controller sprint: the stick eased below this much of its travel, in percent (10 to 95)
+sprint stick limit = 60

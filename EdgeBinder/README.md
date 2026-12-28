@@ -3,6 +3,7 @@
 Native DualSense and DualSense Edge support without Steam Input: rumble, Fn buttons and back buttons.
 
 - Reads the controller over USB or Bluetooth and hands it to the game as its gamepad. If it cannot, the game's own controller input is left alone.
+- Every function can have two controller buttons, and each stick has its own dead zone slider.
 - The controller report layout and rumble format follow SDL's `SDL_hidapi_ps5.c` (zlib license, see `NOTICE.md`).
 - The PlayStation button icons and the controls-menu page are not here: they are built from SkyUI's and the game's own files.
 
