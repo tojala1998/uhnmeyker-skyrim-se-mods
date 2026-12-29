@@ -14,7 +14,7 @@ g++ -std=c++17 -O2 -s -shared -static -o PlantsStayVisible.dll PlantsStayVisible
 
 Install as `Data/SKSE/Plugins/PlantsStayVisible.dll`. Needs [SKSE64](https://skse.silverlock.org/).
 
-The test runs against your own copy of the game: give it the full path of `SkyrimSE.exe`.
+The test runs against your own copy of the game: give it the full path of `SkyrimSE.exe` and where its `.text` section starts in the file (`objdump -h`, usually 00000400 or 00000600).
 
 ## License
 

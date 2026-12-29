@@ -1,0 +1,6 @@
+; DLSS Steps. Choose a step in the game: End > Upscaling > Upscale Preset.
+; The size of the two extra steps, in percent of the screen's width and height (68 to 99). Needs a restart.
+lower step = 77
+upper step = 88
+; Set by the menu: 0 = plain Quality, 1 = lower step, 2 = upper step
+in use = 0

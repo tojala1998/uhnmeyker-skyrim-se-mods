@@ -1,4 +1,4 @@
-#include "MovementTweaks.cpp"
+#include "SmoothMoves.cpp"
 static uint8_t pl[0x1000], h[0x100], data[0x40], ui0[0x200], ev[0x40]; static void *me = pl, *uip = ui0; static int fails;
 static void check(const char* w, bool ok) { printf("  %-78s %s\n", w, ok ? "ok" : "FAIL"); if (!ok) fails++; }
 static void gameSprint(void*, void* e, void*) { if (At<float>(e, 0x28) != 0 && At<float>(e, 0x2C) == 0) Wants() ^= 1; }                    // the game's own rule
@@ -34,4 +34,4 @@ int main() { logFile = stdout; player = &me; ui = &uip; nextSprintKey = gameSpri
 	for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) { fseek(f, sc[i].PointerToRawData, SEEK_SET); fread(g + sc[i].VirtualAddress, 1, sc[i].SizeOfRawData, f); } fclose(f);
 	auto fix = [&](uint32_t t, int k) { void** p = (void**)(g + t) + k; *p = g + ((uint64_t)*p - 0x140000000); }; fix(kSprintTable, 6); fix(kMoveTable, 4); fix(kViewTable, 6);
 	bool hk = HookSprintKey(g), hv = HookView(g); check("sprint button and stick", hk && ((void**)(g + kSprintTable))[6] == (void*)SprintKey && ((void**)(g + kMoveTable))[4] == (void*)Stick && (uint8_t*)nextSprintKey == g + kSprintKey && (uint8_t*)nextStick == g + kMoveStick); check("Toggle POV", hv && (uint8_t*)nextView == g + kViewKey);
-	wcscpy(settingsPath, L"MovementTweaks-new.txt"); holdKeys = false; holdPad = true; ReadSettings(); check("settings read: keyboard hold, controller press once", holdKeys && !holdPad); printf("%d failed\n", fails); fflush(stdout); _exit(fails); }
+	wcscpy(settingsPath, L"SmoothMoves.txt"); holdKeys = false; holdPad = true; ReadSettings(); check("settings read: keyboard hold, controller press once", holdKeys && !holdPad); printf("%d failed\n", fails); fflush(stdout); _exit(fails); }

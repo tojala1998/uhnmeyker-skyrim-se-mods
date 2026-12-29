@@ -1,0 +1,11 @@
+; Volume Mixer settings. Also in the game: Mod Configuration > Volume Mixer.
+; decibels added to the whole game, 0 to 18. Peaks are held back so they don't distort, but this adds to the sliders below: 18 here and 18 there is 36, which is very loud
+overall boost = 0
+; 1 = voices are louder by the percentage below, 0 to 200
+voice enhancer = 0
+voices louder by = 0
+; 1 = the last number of each slider below is used
+unlock sliders = 0
+; 1 = the warning about loud settings was accepted in the game
+warning accepted = 0
+; mod|number|volume in percent|decibels over 100%, 0 to 18|name. The plugin fills in this list

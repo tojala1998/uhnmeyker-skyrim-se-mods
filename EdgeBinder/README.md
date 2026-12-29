@@ -6,6 +6,7 @@ Native DualSense and DualSense Edge support without Steam Input: rumble, Fn butt
 - Every function can have two controller buttons, and each stick has its own dead zone slider.
 - The controller report layout and rumble format follow SDL's `SDL_hidapi_ps5.c` (zlib license, see `NOTICE.md`).
 - The PlayStation button icons and the controls-menu page are not here: they are built from SkyUI's and the game's own files.
+  The download works without them, but menus show Xbox icons.
 
 ## Building
 
@@ -17,7 +18,7 @@ g++ -std=c++17 -O2 -s -shared -static -o EdgeBinder.dll EdgeBinder.cpp -municode
 
 Install as `Data/SKSE/Plugins/EdgeBinder.dll`. Needs [SKSE64](https://skse.silverlock.org/).
 
-The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. The small `.esp` that starts the settings page is not in this repo yet.
+The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. Make the small `.esp` that starts the settings page with [`Tools/make_plugin.py`](../Tools/make_plugin.py).
 
 The tests run against your own copy of the game: set `SKYRIM_EXE` to the full path of `SkyrimSE.exe` first.
 

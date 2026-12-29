@@ -1,0 +1,9 @@
+; Display Settings. Also in the game: Mod Configuration > Display Settings.
+; 30 to 500, or 0 = chosen for your screen
+highest frame rate = 0
+; 1 = never go over what your screen's VRR (G-Sync, FreeSync, Adaptive Sync) can follow
+fit the vrr range = 1
+; needs a restart. 0 = off, for the least delay; the picture may tear
+v-sync = 1
+; needs a restart. 0 = borderless, 1 = window, 2 = exclusive fullscreen
+window mode = 0

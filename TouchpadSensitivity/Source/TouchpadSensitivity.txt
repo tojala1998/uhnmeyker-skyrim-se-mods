@@ -1,0 +1,5 @@
+; Touchpad Sensitivity settings. Also in the game: Mod Configuration > Touchpad Sensitivity.
+; how fast the laptop's touchpad turns the camera in Skyrim, 100 to 1000. 100 leaves it alone; menus and a mouse never change
+laptop touchpad speed = 300
+; 1 = key presses don't interrupt the laptop's touchpad while Skyrim is in front; 0 = as set in Windows
+touchpad works while pressing keys = 1

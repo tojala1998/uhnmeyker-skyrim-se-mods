@@ -1,12 +1,10 @@
-scriptname MovementTweaksMenuScript extends SKI_ConfigBase
-{Settings page for Movement Tweaks. The plugin reads the walk speed from the same text file, so it applies right away and to every save.}
+scriptname SmoothMovesMenuScript extends SKI_ConfigBase
+{Settings page for SmoothMoves. The plugin reads the walk speed from the same text file, so it applies right away and to every save.}
 
-string property ListFile = "Data/SKSE/Plugins/MovementTweaks.txt" autoReadonly
+string property ListFile = "Data/SKSE/Plugins/SmoothMoves.txt" autoReadonly
 
-bool _keepShield = false
 int _walk = 1
 int[] _ids
-int _shieldId = -1
 int _steadyId = -1
 bool _steady = true
 int _sprintId = -1
@@ -16,10 +14,6 @@ int _holdPadId = -1
 int _limitId = -1
 bool _holdKeys = true
 bool _holdPad = false
-
-bool function ShieldFollowsWeapon()
-	return !_keepShield
-endFunction
 
 ; the number after a name such as "walk = " in the text file
 int function ReadNumber(string name, int usual, int digits = 1)
@@ -35,7 +29,7 @@ endFunction
 function WriteNumber(string name, int value, int digits = 1)
 	string text = MiscUtil.ReadFromFile(ListFile)
 	if text == ""
-		text = "; Movement Tweaks\nwalk = 1\nfaster = 0.15\njog = 0.75\nsteady sprint = 1\nsprint speed = 130\nsprint start = 0.5\nsprint stop = 0.4\nsprint camera = 35\nhold to sprint keyboard = 1\nhold to sprint controller = 0\nsprint stick limit = 60\n"
+		text = "; SmoothMoves\nwalk = 1\nfaster = 0.15\njog = 0.75\nsteady sprint = 1\nsprint speed = 130\nsprint start = 0.5\nsprint stop = 0.4\nsprint camera = 35\nhold to sprint keyboard = 1\nhold to sprint controller = 0\nsprint stick limit = 60\n"
 	endIf
 	int at = StringUtil.Find(text, name)
 	if at > 0
@@ -66,18 +60,12 @@ event OnPageReset(string page)
 	_holdKeysId = AddToggleOption("Hold to sprint: keyboard and mouse", _holdKeys)
 	_holdPadId = AddToggleOption("Hold to sprint: controller", _holdPad)
 	_limitId = AddSliderOption("Sprint ends when the stick is below", ReadNumber("sprint stick limit = ", 60, 2), "{0}%")
-	AddHeaderOption("Shield")
-	_shieldId = AddToggleOption("Shield comes off with your weapon", !_keepShield)
 	AddHeaderOption("Camera")
 	_steadyId = AddToggleOption("No FOV change in third-person sprint", _steady)
 endEvent
 
 event OnOptionSelect(int option)
-	if option == _shieldId
-		_keepShield = !_keepShield
-		SetToggleOptionValue(option, !_keepShield)
-		return
-	elseIf option == _steadyId
+	if option == _steadyId
 		_steady = !_steady
 		WriteNumber("steady sprint = ", _steady as int)
 		SetToggleOptionValue(option, _steady)
@@ -155,9 +143,7 @@ event OnOptionHighlight(int option)
 		SetInfoText("How much the camera bobs when you sprint in third person. 0% keeps it still, 100% is Skyrim's own.")
 		return
 	endIf
-	if option == _shieldId
-		SetInfoText("When you unequip your weapon, your shield is unequipped too. Swapping weapons or sheathing leaves it on.")
-	elseIf option == _steadyId
+	if option == _steadyId
 		SetInfoText("Keeps the view still when you sprint in third person. First person keeps its change.")
 	elseIf option == _ids[1]
 		SetInfoText("Skyrim's own walk.")

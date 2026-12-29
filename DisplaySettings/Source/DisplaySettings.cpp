@@ -1,5 +1,6 @@
-// Auto Borderless - SKSE plugin for Skyrim Special Edition 1.6.x and 1.7.x
-// When Skyrim reads its window settings at startup, this answers with "borderless, at the main screen's current size".
+// Display Settings (was Auto Borderless) - SKSE plugin for Skyrim Special Edition 1.6.x and 1.7.x
+// Highest frame rate, VRR, V-Sync and the kind of window, set in Mod Configuration > Display Settings or in DisplaySettings.txt. SSE Display Tweaks does the frame rate and V-Sync.
+// When Skyrim reads its window settings at startup, this answers with "borderless, at the main screen's current size", or the kind of window chosen.
 // Nothing is written to the ini files, so switching the mod off brings the old window settings back.
 // When you switch to another window it lets go of the mouse: the game's hold on it is dropped and the pointer is no longer kept inside the game.
 // The game also asks Windows for the mouse all to itself, which hides the pointer everywhere, sometimes after you've left. It now shares it.
@@ -19,7 +20,7 @@
 struct SKSEInterface { uint32_t skseVersion, runtimeVersion, editorVersion, isEditor; };
 struct PluginVersionData { uint32_t dataVersion, pluginVersion; char name[256], author[256], supportEmail[252]; uint32_t independenceEx, independence, compatibleVersions[16], seVersionRequired; };
 // independenceEx 1 = uses no game structures, independence 2 = no fixed addresses: only Windows functions the game imports are used
-extern "C" __declspec(dllexport) PluginVersionData SKSEPlugin_Version = { 1, 3, "AutoBorderless", "", "", 1, 2, { 0 }, 0 };
+extern "C" __declspec(dllexport) PluginVersionData SKSEPlugin_Version = { 1, 3, "DisplaySettings", "", "", 1, 2, { 0 }, 0 };
 
 static FILE* logFile;
 static void Log(const char* f, ...) { if (!logFile) return; va_list a; va_start(a, f); vfprintf(logFile, f, a); va_end(a); fputc('\n', logFile); fflush(logFile); }
@@ -89,15 +90,19 @@ static void TakeWindow() {                       // once, a few seconds after th
 	HHOOK k = SetWindowsHookExW(WH_GETMESSAGE, NoMouseMessages, nullptr, GetWindowThreadProcessId(gameWindow, nullptr)); Log("pointer: hidden only while the game is in front%s", k ? "" : " (mouse messages not filtered)");
 }
 // The game never gives its window an icon, so Windows shows an empty one. This uses the one inside the game's program file.
-static void GiveIcon() {
-	static int state = 0; if (state || !IsWindow(gameWindow)) return; state = 1; wchar_t exe[MAX_PATH]; HICON big = nullptr, small_ = nullptr; DWORD_PTR r;
-	GetModuleFileNameW(nullptr, exe, MAX_PATH); if (!ExtractIconExW(exe, 0, &big, &small_, 1) || !big) { Log("icon: none in the game's program file"); return; }
-	SendMessageTimeoutW(gameWindow, WM_SETICON, ICON_BIG, (LPARAM)big, SMTO_ABORTIFHUNG, 2000, &r); SendMessageTimeoutW(gameWindow, WM_SETICON, ICON_SMALL, (LPARAM)(small_ ? small_ : big), SMTO_ABORTIFHUNG, 2000, &r); Log("icon: set");
+static void GiveIcon() {                                                                         // the window can't answer while the game loads, so it's asked again until the icon is really there, and now and then afterwards
+	static HICON big = nullptr, small_ = nullptr; static HWND had = nullptr; static bool none = false; static ULONGLONG next = 0; if (none || !IsWindow(gameWindow) || GetTickCount64() < next) return; next = GetTickCount64() + 1000; wchar_t exe[MAX_PATH];
+	if (!big) { GetModuleFileNameW(nullptr, exe, MAX_PATH); if (!ExtractIconExW(exe, 0, &big, &small_, 1) || !big) { none = true; Log("icon: none in the game's program file"); return; } if (!small_) small_ = big; }
+	auto ask = [](UINT m, WPARAM w, LPARAM l, DWORD_PTR& r) { r = 0; return SendMessageTimeoutW(gameWindow, m, w, l, SMTO_ABORTIFHUNG, 200, &r) != 0; }; DWORD_PTR r, b, s;
+	if (!ask(WM_GETICON, ICON_BIG, 0, b) || !ask(WM_GETICON, ICON_SMALL, 0, s)) return; if (b && s) { next += 9000; return; }
+	if (!b) ask(WM_SETICON, ICON_BIG, (LPARAM)big, r); if (!s) ask(WM_SETICON, ICON_SMALL, (LPARAM)small_, r); if (ask(WM_GETICON, ICON_BIG, 0, b) && b && had != gameWindow) { had = gameWindow; Log("icon: set, and the window has it"); }
 }
+static void FollowChoices(); static void ModeWorks();
 static DWORD WINAPI WatchFocus(void*) {
 	bool was = false; int again = 0, times = 0;
 	for (;; Sleep(50)) {
-		TakeWindow(); GiveIcon(); bool now = InFront(); if (was != now && ++times <= 200) { SYSTEMTIME t; GetLocalTime(&t); Log("%02d:%02d:%02d.%03d %s", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, now ? "Skyrim is in front" : "switched away: mouse released"); } if (was && !now) again = 20;
+		static int beat; if (++beat % 10 == 0) FollowChoices();
+		ModeWorks(); TakeWindow(); GiveIcon(); bool now = InFront(); if (was != now && ++times <= 200) { SYSTEMTIME t; GetLocalTime(&t); Log("%02d:%02d:%02d.%03d %s", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, now ? "Skyrim is in front" : "switched away: mouse released"); } if (was && !now) again = 20;
 		if (now) again = 0; else if (again > 0) { again--; if (!InFront()) ReleaseMouse(); }           // for a second, in case something grabs it again right after
 		was = now;
 	}
@@ -130,6 +135,7 @@ static bool AllowWindowsKey(int i, REFIID version, SetCoopFn replacement) {
 // Can the main screen vary its refresh rate (VRR)? Only the driver of the chip that drives that screen knows. Anything but a clear yes counts as no.
 #include "igcl_api.h"
 struct Vrr { bool yes = false; float low = 0, high = 0; const char* who = "nobody"; };
+static Vrr screenVrr; static float screenRate = 60;
 static Vrr AskIntel(UINT32 target) {
 	Vrr v; HMODULE m = LoadLibraryExW(L"ControlLib.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); if (!m) return v;
 #define F(n) auto n##_ = (decltype(&n))GetProcAddress(m, #n)
@@ -165,34 +171,73 @@ static int FrameLimit(const wchar_t* screen, float refresh) {
 	float top = v.high > 0 && v.high < refresh ? v.high : refresh; int limit = v.yes ? (int)(top + 0.5f) - (top > 100 ? 4 : 3) : 60; if (limit < 30) limit = 60;
 	if (refresh < 76) limit = (int)(refresh * 1.1f + 0.5f);                      // V-Sync sets the pace there; a limit just under the refresh rate would skip a refresh now and then
 	char range[48] = ""; if (v.high > 0) snprintf(range, sizeof range, ", range %.0f-%.0f Hz", v.low, v.high);
-	Log("frame limit %d: screen %ls at %.2f Hz, VRR %s (answered by %s%s)", limit, screen, refresh, v.yes ? "yes" : "no", v.who, range); return limit;
+	screenRate = refresh; screenVrr = v; Log("frame limit for this screen %d: screen %ls at %.2f Hz, VRR %s (answered by %s%s)", limit, screen, refresh, v.yes ? "yes" : "no", v.who, range); return limit;
 }
-// The player's own cap: AutoBorderless.txt next to this plugin, "highest frame rate = 80". No file, no number or 0 means no cap. It only ever lowers the limit.
-static int OwnCap(const wchar_t* file) {
-	FILE* f = _wfopen(file, L"r"); if (!f) return 0; char l[200]; int n = 0; while (fgets(l, sizeof l, f)) sscanf(l, " highest frame rate = %d", &n); fclose(f);
-	if (n && n < 30) { Log("your cap of %d is too low, 30 is the lowest: not used", n); n = 0; } return n;
+// The player's choices, in DisplaySettings.txt next to this plugin. The page in Mod Configuration writes the same file.
+struct Choices { int highest = 0, vrr = 1, vsync = 1, mode = 0; bool operator==(const Choices&) const = default; }; static Choices want, atStart;        // highest 0 = automatic; mode 0 = borderless, 1 = window, 2 = exclusive fullscreen
+static wchar_t folder[MAX_PATH]; static const wchar_t* Path(const wchar_t* name) { static thread_local wchar_t p[MAX_PATH + 60]; swprintf(p, MAX_PATH + 60, L"%ls%ls", folder, name); return p; }
+static Choices ReadChoices() {
+	Choices c; FILE* f = _wfopen(Path(L"DisplaySettings.txt"), L"r"); if (!f) return want; char l[300]; int n;
+	while (fgets(l, sizeof l, f)) { if (sscanf(l, " highest frame rate = %d", &n) == 1) c.highest = n <= 0 ? 0 : n < 30 ? 30 : n > 500 ? 500 : n; else if (sscanf(l, " fit the vrr range = %d", &n) == 1) c.vrr = n != 0; else if (sscanf(l, " v-sync = %d", &n) == 1) c.vsync = n != 0; else if (sscanf(l, " window mode = %d", &n) == 1) c.mode = n < 0 || n > 2 ? 0 : n; }
+	fclose(f); return c;
 }
+static void WriteChoices(const Choices& c) {
+	FILE* f = _wfopen(Path(L"DisplaySettings.txt"), L"w"); if (!f) return;
+	fprintf(f, "; Display Settings. Also in the game: Mod Configuration > Display Settings.\n; 30 to 500, or 0 = chosen for your screen\nhighest frame rate = %d\n; 1 = never go over what your screen's VRR (G-Sync, FreeSync, Adaptive Sync) can follow\nfit the vrr range = %d\n; needs a restart. 0 = off, for the least delay; the picture may tear\nv-sync = %d\n; needs a restart. 0 = borderless, 1 = window, 2 = exclusive fullscreen\nwindow mode = %d\n", c.highest, c.vrr, c.vsync, c.mode); fclose(f);
+}
+static int automatic = 60, limitNow = 0; static char screenText[64]; static bool tweaks;
+static int Limit(const Choices& c) { if (!c.vrr) return c.highest ? c.highest : (int)(screenRate + 0.5f); return c.highest && c.highest < automatic ? c.highest : automatic; }
 // SSE Display Tweaks keeps the frame rate. It loads after this and reads this extra file on top of its own settings.
-static void SetFrameLimit(const wchar_t* screen, float refresh) {
-	wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH - 70); wchar_t* e = wcsrchr(p, L'\\'); if (!e) return; wcscpy(e + 1, L"Data\\SKSE\\Plugins\\SSEDisplayTweaks.dll"); if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) return;
-	int limit = FrameLimit(screen, refresh); wcscpy(e + 1, L"Data\\SKSE\\Plugins\\AutoBorderless.txt"); int cap = OwnCap(p); if (cap && cap < limit) { limit = cap; Log("frame limit lowered to %d: your own cap in AutoBorderless.txt", cap); }
-	wcscpy(e + 1, L"Data\\SKSE\\Plugins\\SSEDisplayTweaks_custom.ini"); FILE* f = _wfopen(p, L"w"); if (!f) { Log("frame limit: the settings file couldn't be written"); return; }
-	fprintf(f, "# Written by Auto Borderless each time the game starts, to fit the screen it opens on. Your own frame rate cap goes in AutoBorderless.txt, other settings in SSEDisplayTweaks.ini.\n[Render]\nFramerateLimit=%d\n", limit); fclose(f);
+static void WriteTweaks() {
+	limitNow = Limit(want); FILE* f = _wfopen(Path(L"SSEDisplayTweaks_custom.ini"), L"w"); if (!f) { Log("frame limit: the settings file couldn't be written"); return; }
+	fprintf(f, "# Written by Display Settings each time the game starts. Change these in the game (Mod Configuration > Display Settings) or in DisplaySettings.txt; other settings go in SSEDisplayTweaks.ini.\n[Render]\nFramerateLimit=%d\nEnableVSync=%s\nEnableTearing=%s\n", limitNow, want.vsync ? "true" : "false", want.vsync || want.mode == 2 ? "false" : "true"); fclose(f);
+	Log("frame limit in use: %d, V-Sync asked for: %s, window mode %d", limitNow, want.vsync ? "yes" : "no", want.mode);
+}
+// SSE Display Tweaks has no way to change its limit while playing, so its number is found by the code that uses it and only touched if it holds exactly what was set.
+static int64_t Micro(int fps) { return (int64_t)(1.0 / fps * 1000000.0); }
+static volatile int64_t* FindLimiter(HMODULE m, int fps) {
+	if (!m || fps <= 0) return nullptr; auto b = (uint8_t*)m; auto nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew); auto s = IMAGE_FIRST_SECTION(nt); uint8_t* hit = nullptr; int n = 0;
+	for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) if (s[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) for (uint8_t *p = b + s[i].VirtualAddress, *e = p + s[i].Misc.VirtualSize; p + 19 <= e; p++)
+		if (p[0] == 0x48 && p[1] == 0x89 && p[2] == 0x3D && p[7] == 0x48 && p[8] == 0x8B && p[9] == 0x1D && p[14] == 0x48 && p[15] == 0x85 && p[16] == 0xDB && p[17] == 0x0F && p[18] == 0x8E) { hit = p + 14 + *(int32_t*)(p + 10); n++; }
+	if (n != 1 || hit < b || hit + 8 > b + nt->OptionalHeader.SizeOfImage || ((uintptr_t)hit & 7)) return nullptr;
+	auto v = (volatile int64_t*)hit; int64_t d = v[-2] - Micro(fps); return d >= -1 && d <= 1 ? v : nullptr;                                             // v[-2] is the limit while playing, v[0] the one in use now (some menus have their own)
+}
+static volatile int64_t* limiter;
+static bool ChangeLimit(int fps) { if (!limiter) limiter = FindLimiter(GetModuleHandleW(L"SSEDisplayTweaks.dll"), limitNow); if (!limiter) return false; int64_t old = limiter[-2]; limiter[-2] = Micro(fps); if (limiter[0] == old) limiter[0] = Micro(fps); limitNow = fps; return true; }
+static bool liveWorks = true;
+static void WriteStatus() {
+	FILE* f = _wfopen(Path(L"DisplaySettings status.txt"), L"w"); if (!f) return;
+	fprintf(f, "screen = %s\nvrr = %s\nautomatic = %d\nlimit = %d\nlive = %d\nv-sync = %d\nmode = %d\n", screenText, screenVrr.yes ? screenVrr.who : "no", automatic, limitNow, liveWorks, atStart.vsync, atStart.mode); fclose(f);
+}
+// Twice a second: did the page change something? A new limit works at once; the rest waits for the next start.
+static void FollowChoices() {
+	Choices c = ReadChoices(); if (c == want) return; want = c; int l = Limit(c); if (l != limitNow) { liveWorks = ChangeLimit(l); Log(liveWorks ? "frame limit changed to %d while playing" : "frame limit %d will work after a restart", l); } WriteStatus();
+}
+// A kind of window that doesn't work on this PC could keep the game from starting at all. If the last start with it never got to 20 seconds in front, borderless comes back.
+static bool trying;
+static void ModeWorks() { static int seen; if (trying && InFront() && ++seen > 400) { trying = false; DeleteFileW(Path(L"DisplaySettings trying.txt")); Log("window mode %d works", atStart.mode); } }
+static void CheckMode() {
+	if (GetFileAttributesW(Path(L"DisplaySettings trying.txt")) != INVALID_FILE_ATTRIBUTES) { DeleteFileW(Path(L"DisplaySettings trying.txt")); if (want.mode) { Log("window mode %d didn't get going last time: back to borderless", want.mode); want.mode = 0; WriteChoices(want); } }
+	if (want.mode) { FILE* f = _wfopen(Path(L"DisplaySettings trying.txt"), L"w"); if (f) { fputs("Removed once the chosen kind of window works.\n", f); fclose(f); } trying = true; }
 }
 
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor) return false;
-	wchar_t p[MAX_PATH]; if (SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p) == S_OK && wcslen(p) < 180) { wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\AutoBorderless.log"); logFile = _wfopen(p, L"w"); }
-	Log("Auto Borderless 1.7.0");
+	wchar_t p[MAX_PATH]; if (SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p) == S_OK && wcslen(p) < 180) { wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\DisplaySettings.log"); logFile = _wfopen(p, L"w"); }
+	Log("Display Settings 2.0.1"); GetModuleFileNameW(nullptr, folder, MAX_PATH - 70); wcscpy(wcsrchr(folder, L'\\') + 1, L"Data\\SKSE\\Plugins\\"); want = ReadChoices(); CheckMode(); atStart = want;
 	if (!AllowWindowsKey(0, IID_IDirectInput8A, &SetCoop<0>) || !AllowWindowsKey(1, IID_IDirectInput8W, &SetCoop<1>)) Log("couldn't unblock the Windows key");
-	CloseHandle(CreateThread(nullptr, 0, WatchFocus, nullptr, 0, nullptr));
 	// Without this, Windows display scaling would enlarge the window past the screen. Fails harmlessly if already set.
 	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	DEVMODEW mode{}; mode.dmSize = sizeof mode;
 	if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) || mode.dmPelsWidth < 640 || mode.dmPelsHeight < 480) { Log("couldn't read the screen size, leaving the window settings alone"); return false; }
 	snprintf(forced[0].value, sizeof forced[0].value, "%lu", mode.dmPelsWidth); snprintf(forced[1].value, sizeof forced[1].value, "%lu", mode.dmPelsHeight);
+	if (want.mode == 1) { snprintf(forced[0].value, 12, "%lu", mode.dmPelsWidth * 3 / 4); snprintf(forced[1].value, 12, "%lu", mode.dmPelsHeight * 3 / 4); snprintf(forced[4].value, 12, "%lu", mode.dmPelsWidth / 8); snprintf(forced[5].value, 12, "%lu", mode.dmPelsHeight / 8); }
+	strcpy(forced[2].value, want.mode == 2 ? "1" : "0"); strcpy(forced[3].value, want.mode == 0 ? "1" : "0");
 	Log("main screen: %lu x %lu at %lu Hz", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency);
-	MONITORINFOEXW mi{}; mi.cbSize = sizeof mi; if (GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi)) SetFrameLimit(mi.szDevice, (float)mode.dmDisplayFrequency);
+	snprintf(screenText, sizeof screenText, "%lu x %lu, %lu Hz", mode.dmPelsWidth, mode.dmPelsHeight, mode.dmDisplayFrequency); tweaks = GetFileAttributesW(Path(L"SSEDisplayTweaks.dll")) != INVALID_FILE_ATTRIBUTES;
+	MONITORINFOEXW mi{}; mi.cbSize = sizeof mi; if (tweaks && GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi)) { automatic = FrameLimit(mi.szDevice, (float)mode.dmDisplayFrequency); WriteTweaks(); } else liveWorks = false;
+	WriteStatus();
+	CloseHandle(CreateThread(nullptr, 0, WatchFocus, nullptr, 0, nullptr));
 	// writing first: if that can't be blocked, don't change anything
 	if (!Hook("WritePrivateProfileStringA", &WriteString, writeString) || !Hook("GetPrivateProfileStringA", &ReadString, readString) || !Hook("GetPrivateProfileIntA", &ReadInt, readInt)) Log("couldn't attach to the game's settings reader");
 	return true;

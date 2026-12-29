@@ -14,7 +14,7 @@ g++ -std=c++17 -O2 -s -shared -static -o UnderwearUnderClothes.dll UnderwearUnde
 
 Install as `Data/SKSE/Plugins/UnderwearUnderClothes.dll`. Needs [SKSE64](https://skse.silverlock.org/).
 
-The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. The small `.esp` that starts the settings page is not in this repo yet.
+The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. Make the small `.esp` that starts the settings page with [`Tools/make_plugin.py`](../Tools/make_plugin.py).
 
 ## License
 

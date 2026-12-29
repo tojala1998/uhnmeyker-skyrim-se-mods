@@ -1,4 +1,4 @@
-#include "MovementTweaks.cpp"
+#include "SmoothMoves.cpp"
 #include <cstdlib>
 static float got; static void fakeClip(void*, void*, float dt) { got = dt; } static void fakeUpdate(void*, float) {}
 static float shown[4000]; static int shownN; static float ft = 0.01f;
@@ -18,7 +18,7 @@ int main() { logFile = stdout; Camera(); Sprint s; float v[2] = { 77, 356 }; flo
 	Update(pl, dt); At<const char*>(data, 0xF0) = "NPCSprinting"; At<float>(data, 0x108) = At<float>(data, 0x10C) = 500; for (int i = 0; i < 60; i++) Update(pl, dt); At<void*>(ch, 0x150) = pl; void* cm[1] = { ch }; void* cn[1] = { npc }; printf("stored speed %.0f, sideways untouched %.0f\n", At<float>(data, 0x10C), At<float>(data, 0xFC));
 	auto play = [&](const char* n, void* c) { alignas(16) static char nm[80]; strcpy(nm, n); At<uintptr_t>(clip, 0x48) = (uintptr_t)nm | 1; got = 0; Clip(clip, c, 0.01f); printf("  %-38s x%.2f\n", n, got / 0.01f); };
 	play("Animations\\male\\MT_SprintForward.hkx", cm); play("Animations\\Bow_Sprint.hkx", cm); play("Animations\\Tor_1stP_Run.hkx", cm); play("Animations\\1HM_AttackPower_FwdSprint.hkx", cm); play("Animations\\MT_RunForward.hkx", cm); puts("  someone else:"); play("Animations\\male\\MT_SprintForward.hkx", cn);
-	wcscpy(settingsPath, L"MovementTweaks.txt"); ReadSettings();
+	wcscpy(settingsPath, L"SmoothMoves.txt"); ReadSettings();
 	// the hooks, against the game's own file with another mod's change at the second call
 	FILE* f = fopen(getenv("SKYRIM_EXE"), "rb"); static uint8_t hd[4096]; fread(hd, 1, 4096, f); auto nt = (IMAGE_NT_HEADERS64*)(hd + ((IMAGE_DOS_HEADER*)hd)->e_lfanew); uint8_t* b = (uint8_t*)VirtualAlloc(nullptr, nt->OptionalHeader.SizeOfImage, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE); auto sc = IMAGE_FIRST_SECTION(nt);
 	for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) { fseek(f, sc[i].PointerToRawData, SEEK_SET); fread(b + sc[i].VirtualAddress, 1, sc[i].SizeOfRawData, f); } fclose(f); int32_t rel = -0x1000; memcpy(b + kCallB + 1, &rel, 4);

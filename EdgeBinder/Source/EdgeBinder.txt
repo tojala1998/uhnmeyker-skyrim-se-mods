@@ -1,0 +1,14 @@
+; EdgeBinder settings. Also in the game: Mod Configuration > EdgeBinder.
+; buttons shown in menus: 0 automatic, 1 PlayStation, 2 Xbox
+buttons = 0
+; 0 = its own button, set in System > Controls; 1 to 16 = copies Cross, Circle, Square, Triangle, L1, R1, L2, R2, L3, R3, Up, Down, Left, Right, Share, Options
+back left = 0
+back right = 0
+fn left = 0
+fn right = 0
+touchpad = 0
+; how fast the right stick moves the world map and the D-pad the local map: 100 is the same as the cursor at the edge, 50 to 400
+map speed = 150
+; how far each stick moves before the game notices, in percent, 0 to 60. 25 is Skyrim's own
+left stick dead zone = 25
+right stick dead zone = 25

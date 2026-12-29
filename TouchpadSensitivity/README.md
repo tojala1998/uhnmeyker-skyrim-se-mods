@@ -18,7 +18,7 @@ g++ -std=c++20 -O2 -s -static -mwindows -municode -o "TouchpadSensitivity helper
 
 Install both in `Data/SKSE/Plugins`. Needs [SKSE64](https://skse.silverlock.org/) and game version 1.7.104.
 
-The `.psc` script compiles with the Creation Kit's Papyrus compiler and needs the SKSE, SkyUI SDK and PapyrusUtil script sources. The small `.esp` that starts the settings page is not in this repo yet.
+The `.psc` script compiles with the Creation Kit's Papyrus compiler and needs the SKSE, SkyUI SDK and PapyrusUtil script sources. Make the small `.esp` that starts the settings page with [`Tools/make_plugin.py`](../Tools/make_plugin.py).
 
 ## License
 

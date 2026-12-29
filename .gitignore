@@ -5,3 +5,6 @@
 *.swf
 igcl_api.h
 __pycache__/
+Release/
+Tools/local.json
+*.zip

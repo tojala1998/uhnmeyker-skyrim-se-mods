@@ -6,7 +6,7 @@ Health, magicka and stamina bars fade as soon as they are full; optional hidden 
 - Usage: `python build.py <your hudmenu.swf> <output.swf>`
 
 
-The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. The small `.esp` that starts the settings page is not in this repo yet.
+The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. Make the small `.esp` that starts the settings page with [`Tools/make_plugin.py`](../Tools/make_plugin.py).
 
 ## License
 

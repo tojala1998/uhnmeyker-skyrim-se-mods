@@ -1,0 +1,21 @@
+; NPC Heights - settings. You can also change these in the game: Mod Configuration > NPC Heights.
+; 1.00 is Skyrim's standard height. Each line is: race = average man, average woman
+enabled = 1
+Orc = 1.070000, 1.020000
+High Elf = 1.050000, 1.000000
+Nord = 1.020000, 0.970000
+Redguard = 1.010000, 0.960000
+Argonian = 1.010000, 0.960000
+Dark Elf = 1.000000, 0.950000
+Khajiit = 0.990000, 0.940000
+Imperial = 0.980000, 0.930000
+Breton = 0.970000, 0.920000
+Elder = 0.960000, 0.910000
+Wood Elf = 0.940000, 0.900000
+; how much people differ (men, women): about two thirds are within this much of their average
+variation = 0.030000, 0.040000
+; nobody is further than this from their average (men, women)
+limit = 0.070000, 0.090000
+; children (boys, girls)
+Child = 0.800000, 0.800000
+child variation = 0.020000, 0.020000

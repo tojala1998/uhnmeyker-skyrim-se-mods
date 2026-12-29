@@ -1,4 +1,4 @@
-// Movement Tweaks - SKSE plugin for Skyrim Special Edition 1.7.104
+// SmoothMoves - SKSE plugin for Skyrim Special Edition 1.7.104
 // 1. Three walk speeds for the player. The game keeps a walk and a run speed for every stance; this moves only the player's walk some of the
 //    way toward the run, so blocking, sneaking and carrying too much keep their own limits. People and creatures are left alone.
 // 2. The run key and Always Run (Caps Lock) can't get stuck or be flipped by typing. The game swaps run and walk on every press and release,
@@ -14,6 +14,9 @@
 //    This replaces the script of the mod Hold to Sprint, which couldn't tell a controller from a keyboard.
 // 7. A tap of Toggle POV in third person always switches the view. The game ignores the tap when the camera moved meanwhile (hold and move is its zoom),
 //    which a click of the right stick easily does.
+// 8. A sprint picks up the stride. The game always starts the sprint animation at its beginning, so the legs jumped to another place in the stride. Now it
+//    starts at the place that matches the run or walk it takes over from: set once as it starts, then left to the game. Blending and stopping are the game's.
+// 9. A sprint starts well at any height. Below about 0.97 the game lost the run's speed as the sprint began and mixed in its slowest walk, so the head jumped.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
@@ -22,15 +25,17 @@
 #include <cstdarg>
 #include <cstring>
 #include <cmath>
+#include <initializer_list>
 
 struct SKSEInterface { uint32_t skseVersion, runtimeVersion, editorVersion, isEditor; void* (*QueryInterface)(uint32_t); uint32_t (*GetPluginHandle)(); uint32_t (*GetReleaseIndex)(); };
 constexpr uint32_t kRuntime17 = (1u << 24) | (7u << 16) | (104u << 4);
 struct PluginVersionData { uint32_t dataVersion, pluginVersion; char name[256], author[256], supportEmail[252]; uint32_t independenceEx, independence, compatibleVersions[16], seVersionRequired; };
-extern "C" __declspec(dllexport) PluginVersionData SKSEPlugin_Version = { 1, 1, "MovementTweaks", "", "", 0, 0, { kRuntime17, 0 }, 0 };
+extern "C" __declspec(dllexport) PluginVersionData SKSEPlugin_Version = { 1, 1, "SmoothMoves", "", "", 0, 0, { kRuntime17, 0 }, 0 };
 
 // where things are in 1.7.104
 constexpr uint32_t kSpeeds = 0x6AE3E0, kCallA = 0x6AE3AF, kCallB = 0x6AE706, kRunTable = 0x1935458, kRunKey = 0x7B3930, kToggleTable = 0x1935418, kToggleKey = 0x7B3C60;
 constexpr uint32_t kFov = 0x8FD790, kPlayerUpdate = 0x19296C0 + 8 * 0xAD, kClipUpdate = 0x19E3418 + 8 * 5, kThirdPerson = 0x18ECC20, kThirdPersonUpdate = 0x8FD590, kFrameTime = 0x3275608;
+constexpr uint32_t kSampleTable = 0x1A080C8 + 8 * 1, kSample = 0xBDD870;
 constexpr uint32_t kIdUI = 400327, kIdPlayer = 403521;
 
 template <class T> static T& At(void* p, size_t o) { return *(T*)((uint8_t*)p + o); }
@@ -66,9 +71,9 @@ struct Sprint {
 		float add = moving ? total - base[1] : 0; for (int i = 0; i < 2; i++) { put[i] = base[i] + add; if (put[i] < 0) put[i] = 0; now[i] = put[i]; }
 	}
 };
-static void SprintLetGo(); static Sprint sprint; typedef void (*Update_t)(void* self, float dt); static Update_t nextUpdate; static bool sawSprint, sawClip;
+static volatile long frameCount; static void SprintLetGo(); static Sprint sprint; typedef void (*Update_t)(void* self, float dt); static Update_t nextUpdate; static bool sawSprint, sawClip;
 static void Update(void* self, float dt) {
-	nextUpdate(self, dt); if (!player || self != *player || !(dt > 0) || dt > 1) return; SprintLetGo();
+	nextUpdate(self, dt); if (!player || self != *player || !(dt > 0) || dt > 1) return; frameCount = frameCount + 1; SprintLetGo();
 	void* c = At<void*>(self, 0xF8); void* d = c ? At<void*>(c, 0x10) : nullptr; static void* was; if (d != was) { was = d; sprint = Sprint(); pace = 1; } if (!d) return;
 	const char* name = At<const char*>(d, 0xF0); bool sprinting = name && !_stricmp(name, "NPCSprinting"); float* now = &At<float>(d, 0x108); float before = now[1];
 	sprint.Step(now, sprinting, dt, sprintGain); if (sprinting && !sawSprint) { sawSprint = true; Log("first sprint: the game's speed %.0f, going to %.0f", before, before * sprintGain); }
@@ -77,16 +82,65 @@ static bool SprintClip(const char* n) {
 	auto has = [n](const char* w) { size_t k = strlen(w); for (const char* p = n; *p; p++) if (!_strnicmp(p, w, k)) return true; return false; };
 	return (has("sprint") && !has("attack") && !has("horse")) || has("1stP_Run") || has("RunArm");
 }
+// ---------------------------------------------------------------- the stride
+struct Feet { int kind = 0, rank = 0; float at = 0; };                               // kind 1 = walk or run, 2 = sprint; at = how far ahead of the run this animation has the same leg pose, as a share of it
+static bool Find(const char* n, const char* w) { size_t k = strlen(w); for (; *n; n++) if (!_strnicmp(n, w, k)) return true; return false; }
+static Feet FeetOf(const char* n) {
+	Feet f; bool sprints = Find(n, "Sprint"), runs = Find(n, "RunForward"), walks = Find(n, "WalkForward"); if (!sprints && !runs && !walks) return f;
+	for (const char* w : { "Camera", "1stP", "Sneak", "Roll", "Bash", "Attack", "Horse", "Swim", "Power" }) if (Find(n, w)) return f;
+	bool mt = !_strnicmp(n, "MT_", 3); f.kind = sprints ? 2 : 1; f.rank = 1 + 4 * (runs || sprints) + 2 * !(Find(n, "Fast") || Find(n, "Slow")) + !(Find(n, "Left") || Find(n, "Right"));
+	if (sprints) f.at = !_strnicmp(n, "DW_", 3) ? 0.2f : 0.f; else if (walks) f.at = mt ? 0.21f : 0.15f;            // measured from the leg bones of Skyrim's own animations: every run and nearly every sprint goes through the same poses at the same share
+	return f;
+}
+static float Part(float x) { return x - floorf(x); }
+static float Off(float x) { return Part(x + 0.5f) - 0.5f; }
+static float Gait(const Feet& f, float share) { return Part(share - f.at); }        // place in the stride, as a share of the run animation
+static float ShareAt(const Feet& f, float gait) { return Part(f.at + gait); }
+static float Length(void* clip) { void* c = At<void*>(clip, 0x88); void* b = c ? At<void*>(c, 0x38) : nullptr; void* a = b ? At<void*>(b, 0x18) : nullptr; float d = a ? At<float>(a, 0x14) : 0; return d > 0.1f && d < 10 ? d : 0; }
+static volatile bool matchSteps = true;
+struct Stride {
+	void* who = nullptr; struct { long seen = -100, since = 0, ranked = -1; int rank = 0; float gait = 0; } k[3]; void* sprint = nullptr; int age = 99, times = 0; float left = 0, late = 0; char notes[400] = ""; ULONGLONG began = 0, ended = 0; int mixed = 0;
+	bool Now(int i, long now) const { return now - k[i].seen <= 2; }
+	// before the animation moves. A sprint that takes over from a walk or run starts at the same place in the stride, once
+	void Before(void* clip, const Feet& f, long now, float step) {
+		bool fresh = !Now(f.kind, now); if (fresh) k[f.kind].since = now; k[f.kind].seen = now; if (f.kind != 2) return;
+		if (fresh) { Tell(); sprint = nullptr; age = 99; if (Now(1, now) && Length(clip)) { sprint = clip; age = 0; notes[0] = 0; began = ended = GetTickCount64(); mixed = 0; } }
+		if (clip != sprint || age > 1) return; float d = Length(clip); if (!d) return;
+		float &t = At<float>(clip, 0xF0), aim = k[1].gait - (k[1].ranked == now ? step / d : 0), off = Off(Gait(f, t / d) - aim); if (!age) left = off; else late = off;          // the run may already have taken this frame's step
+		if (matchSteps && fabsf(off) > 0.03f) t = d * ShareAt(f, aim);          // looked at again on the second frame, in case the game's own matching put it elsewhere in between
+	}
+	void After(void* clip, const Feet& f, long now) {
+		auto& s = k[f.kind]; float d = Length(clip); if (!d) return; if (s.ranked != now) { s.ranked = now; s.rank = 0; } if (f.rank > s.rank) {      // of all the walks and runs mixed together, the one that says most about the feet
+			 s.rank = f.rank; s.gait = Gait(f, At<float>(clip, 0xF0) / d); }
+		if (f.kind != 2 || clip != sprint || age > 60) return; if (now - k[1].seen <= 1 && age < 60) { mixed = age + (k[1].seen == now); ended = GetTickCount64(); size_t n = strlen(notes); if (n < sizeof notes - 16 && (age < 6 || age % 6 == 0)) snprintf(notes + n, sizeof notes - n, " %.0f/%.0f", 100 * k[1].gait, 100 * s.gait); age++; } else Tell();
+	}
+	void Tell() {           // for the first sprints: how the change went, frame by frame
+		if (!sprint || age > 60) return; if (times++ < 12) Log("sprint %d: legs %.0f%% of a stride off as the game starts it%s, %.0f%% a frame later; the run was mixed in for %d frames (%llu ms); place in the stride, run/sprint:%s", times, 100 * fabsf(left), matchSteps ? ", now lined up" : ", left alone", 100 * fabsf(late), mixed, ended - began, notes); age = 99;
+	}
+};
+static Stride strides[2];
 typedef void (*Clip_t)(void* clip, void* context, float dt); static Clip_t nextClip;
 static void Clip(void* clip, void* context, float dt) {
-	float p = pace;
-	if (p != 1 && context && player && *player) if (void* who = At<void*>(context, 0)) {
-		const char* n = (const char*)(At<uintptr_t>(clip, 0x48) & ~(uintptr_t)1);                // the lowest bit is a flag
-		if (n && SprintClip(n)) for (size_t o = 0xA0; o < 0x190; o += 8) if (At<void*>(who, o) == *player) {            // the graph around this character names its owner
-			dt *= p; if (!sawClip) { sawClip = true; Log("first sprint animation: %s (owner at 0x%zx)", n, o + 0xC0); } break;
-		}
-	}
-	nextClip(clip, context, dt);
+	void* who = context && player && *player ? At<void*>(context, 0) : nullptr; size_t at = 0; if (who) for (size_t o = 0xA0; o < 0x190; o += 8) if (At<void*>(who, o) == *player) { at = o; break; }        // the graph around this character names its owner
+	const char* n = at ? (const char*)(At<uintptr_t>(clip, 0x48) & ~(uintptr_t)1) : nullptr; if (!n) { nextClip(clip, context, dt); return; }         // the lowest bit is a flag
+	const char* own = (const char*)(At<uintptr_t>(clip, 0x38) & ~(uintptr_t)1); Feet f; if (own) f = FeetOf(own); long now = frameCount; Stride* s = nullptr;
+	if (f.kind) { s = strides[0].who == who ? &strides[0] : strides[1].who == who ? &strides[1] : nullptr; if (!s) { static int turn; s = &strides[turn++ & 1]; *s = Stride(); s->who = who; } }
+	float p = pace; if (p != 1 && SprintClip(n)) { dt *= p; if (!sawClip) { sawClip = true; Log("first sprint animation: %s (owner at 0x%zx)", n, at + 0xC0); } }
+	if (s) s->Before(clip, f, now, dt); nextClip(clip, context, dt); if (s) s->After(clip, f, now);
+}
+
+// ---------------------------------------------------------------- the run a sprint starts from, at any height
+// The game looks a character's speed up in a table for the state it is in. The sprint's table answers 0 for anything under 370, and a character shorter than about 0.97 runs
+// slower than that. The run being mixed out then turned into the slowest walk for the length of the mix: the back came upright and the head jumped. The table for running and
+// walking still has the right answer, so it is asked instead.
+typedef float (*Sample_t)(void* tables, void* context, int state, float direction, float speed); static Sample_t nextSample; static int kept;
+static bool Person(void* context) {
+	void* who = context ? At<void*>(context, 0) : nullptr; void* behavior = who ? At<void*>(who, 0x58) : nullptr; void* graph = behavior ? At<void*>(behavior, 0x30) : nullptr; const char* n = graph ? At<const char*>(graph, 0x1F0) : nullptr;
+	return n && (!_stricmp(n, "DefaultMale") || !_stricmp(n, "DefaultFemale"));
+}
+static float Sample(void* tables, void* context, int state, float direction, float speed) {
+	float v = nextSample(tables, context, state, direction, speed); if (state != 1 || !(speed > 0) || v >= speed * .5f || !Person(context)) return v;
+	float run = nextSample(tables, context, 0, direction, speed); if (kept < 5) { kept++; Log("sprint from a run at speed %.0f: the game had %.0f for it, kept at %.0f", speed, v, run); } return run > v ? run : v;
 }
 
 // ---------------------------------------------------------------- third-person sprint FOV
@@ -181,7 +235,7 @@ static void View(void* self, void* e, void* data) {
 static void ReadSettings() {
 	FILE* f = _wfopen(settingsPath, L"rb"); if (!f) { Log("no settings file, usual walk"); return; } char b[256];
 	while (fgets(b, sizeof b, f)) {
-		float x; int n; if (b[0] == ';') continue; if (sscanf(b, "steady sprint = %d", &n) == 1) steady = n != 0; if (sscanf(b, "hold to sprint keyboard = %d", &n) == 1) holdKeys = n != 0; if (sscanf(b, "hold to sprint controller = %d", &n) == 1) holdPad = n != 0; if (sscanf(b, "sprint stick limit = %d", &n) == 1 && n >= 10 && n <= 95) sprintLimit = n / 100.f; if (sscanf(b, "walk = %d", &n) == 1 && n >= 1 && n <= 3) walk = n;
+		float x; int n; if (b[0] == ';') continue; if (sscanf(b, "steady sprint = %d", &n) == 1) steady = n != 0; if (sscanf(b, "match steps = %d", &n) == 1) matchSteps = n != 0; if (sscanf(b, "hold to sprint keyboard = %d", &n) == 1) holdKeys = n != 0; if (sscanf(b, "hold to sprint controller = %d", &n) == 1) holdPad = n != 0; if (sscanf(b, "sprint stick limit = %d", &n) == 1 && n >= 10 && n <= 95) sprintLimit = n / 100.f; if (sscanf(b, "walk = %d", &n) == 1 && n >= 1 && n <= 3) walk = n;
 		else if (sscanf(b, "faster = %f", &x) == 1 && x >= 0 && x <= 1) share[2] = x; else if (sscanf(b, "jog = %f", &x) == 1 && x >= 0 && x <= 1) share[3] = x;
 		if (sscanf(b, "sprint speed = %d", &n) == 1 && n >= 100 && n <= 200) sprintGain = n / 100.f; else if (sscanf(b, "sprint camera = %d", &n) == 1 && n >= 0 && n <= 100) bobbing = n / 100.f; else if (sscanf(b, "sprint start = %f", &x) == 1 && x >= 0 && x <= 3) easeIn = x; else if (sscanf(b, "sprint stop = %f", &x) == 1 && x >= 0 && x <= 3) easeOut = x;
 	}
@@ -243,12 +297,17 @@ static bool HookView(uint8_t* base) {
 	static const uint8_t moved[] = { 0x0F,0x2E,0x77,0x6C }; void** v = (void**)(base + kViewTable) + 6; if (!*v || memcmp(base + 0x8FDDCE, moved, sizeof moved)) return false; if (*v != base + kViewKey) Log("Toggle POV: working together with another mod's change");
 	events = (void**)(base + kEvents); nextView = (Key_t)*v; return PutPointer(v, (void*)View);
 }
+static bool HookSample(uint8_t* base) {
+	static const uint8_t code[] = { 0x40,0x57,0x48,0x83,0xEC,0x50,0x48,0xC7,0x44,0x24,0x20,0xFE,0xFF,0xFF,0xFF }; void** s = (void**)(base + kSampleTable); if (!*s || memcmp(base + kSample, code, sizeof code)) return false;
+	if (*s != base + kSample) Log("sprint at any height: working together with another mod's change"); nextSample = (Sample_t)*s; return PutPointer(s, (void*)Sample);
+}
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor || skse->runtimeVersion != kRuntime17) return false; InitializeCriticalSection(&lock);
-	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\MovementTweaks.log"); logFile = _wfopen(p, L"w"); Log("Movement Tweaks 1.3.1");
+	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\SmoothMoves.log"); logFile = _wfopen(p, L"w"); Log("SmoothMoves 1.6.0");
 	uint8_t* base = (uint8_t*)GetModuleHandleW(nullptr); uint32_t a = Address(kIdPlayer), b = Address(kIdUI); if (!a || !b) { Log("Address Library entry not found, not loading"); return false; }
-	player = (void**)(base + a); ui = (void**)(base + b); GetModuleFileNameW(nullptr, settingsPath, MAX_PATH); wcscpy(wcsrchr(settingsPath, L'\\') + 1, L"Data\\SKSE\\Plugins\\MovementTweaks.txt"); ReadSettings();
+	player = (void**)(base + a); ui = (void**)(base + b); GetModuleFileNameW(nullptr, settingsPath, MAX_PATH); wcscpy(wcsrchr(settingsPath, L'\\') + 1, L"Data\\SKSE\\Plugins\\SmoothMoves.txt"); ReadSettings();
+	bool h = HookSample(base); Log("sprint at any height: %s", h ? "ready" : "OFF, the game's code isn't as expected");
 	bool s = HookSpeeds(base), k = HookKeys(base), f = HookFov(base), q = HookSprint(base), c = HookThird(base), b2 = HookSprintKey(base), v = HookView(base); Log("sprint button: %s", b2 ? "ready" : "OFF, the game's code isn't as expected"); Log("Toggle POV: %s", v ? "ready" : "OFF, the game's code isn't as expected"); Log("sprint camera: %s", c ? "ready" : "OFF, the game's code isn't as expected"); Log("sprint speed: %s", q ? "ready" : "OFF, the game's code isn't as expected"); Log("walk speeds: %s", s ? "ready" : "OFF, the game's code isn't as expected"); Log("run key: %s", k ? "ready" : "OFF, the game's code isn't as expected");
-	Log("third-person sprint FOV: %s", f ? "ready" : "OFF, the game's code isn't as expected"); if (!s && !k && !f && !q && !c && !b2 && !v) return false; CloseHandle(CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)); return true;
+	Log("third-person sprint FOV: %s", f ? "ready" : "OFF, the game's code isn't as expected"); if (!s && !k && !f && !q && !c && !b2 && !v && !h) return false; CloseHandle(CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)); return true;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) { if (why == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(h); return TRUE; }
