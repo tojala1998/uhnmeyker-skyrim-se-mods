@@ -5,7 +5,7 @@ Source for my Skyrim Special Edition mods, one folder per mod. Most are small SK
 | Folder | Mod | Version | License |
 |---|---|---|---|
 | [`SmoothMoves`](SmoothMoves) | Smoother sprint starts at any height, walk and sprint speeds, press-once or hold to sprint, and a steadier camera. Was Movement Tweaks | 1.6.0 | MIT |
-| [`EdgeBinder`](EdgeBinder) | Native DualSense and DualSense Edge support without Steam Input: rumble, Fn buttons, back buttons, two buttons per function and dead zones | 1.5.0 | MIT |
+| [`EdgeBinder`](EdgeBinder) | Native DualSense and DualSense Edge support without Steam Input: rumble, Fn buttons, back buttons, two buttons per function and dead zones | 1.5.1 | MIT |
 | [`TouchpadSensitivity`](TouchpadSensitivity) | Faster camera on a laptop touchpad, which keeps working while you press keys | 1.0.0 | MIT |
 | [`SaveOnAltF4`](SaveOnAltF4) | Alt+F4 quicksaves, waits until the save is written, then closes the game | 1.3.0 | MIT |
 | [`QuicksaveHistory`](QuicksaveHistory) | Keeps the last few quicksaves for each character instead of one | 1.0.0 | MIT |

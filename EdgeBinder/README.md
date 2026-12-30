@@ -20,7 +20,7 @@ Install as `Data/SKSE/Plugins/EdgeBinder.dll`. Needs [SKSE64](https://skse.silve
 
 The `.psc` scripts compile with the Creation Kit's Papyrus compiler and need the SKSE and SkyUI SDK script sources. Make the small `.esp` that starts the settings page with [`Tools/make_plugin.py`](../Tools/make_plugin.py).
 
-The tests run against your own copy of the game: set `SKYRIM_EXE` to the full path of `SkyrimSE.exe` first.
+`test3.cpp` tests the controller reading and needs neither the game nor a controller. Build it like the DLL, without `-shared`, `-municode` and with `-o test3.exe`.
 
 ## License
 

@@ -27,7 +27,7 @@
 struct SKSEInterface { uint32_t skseVersion, runtimeVersion, editorVersion, isEditor; };
 struct PluginVersionData { uint32_t dataVersion, pluginVersion; char name[256], author[256], supportEmail[252]; uint32_t independenceEx, independence, compatibleVersions[16], seVersionRequired; };
 constexpr uint32_t kRuntime17 = (1u << 24) | (7u << 16) | (104u << 4);
-extern "C" __declspec(dllexport) PluginVersionData SKSEPlugin_Version = { 1, 0x01050000, "EdgeBinder", "", "", 0, 0, { kRuntime17, 0 }, 0 };
+extern "C" __declspec(dllexport) PluginVersionData SKSEPlugin_Version = { 1, 0x01050100, "EdgeBinder", "", "", 0, 0, { kRuntime17, 0 }, 0 };
 static FILE* out; static volatile LONG ps = 1, choice, lines; static wchar_t settings[MAX_PATH];   // choice: 0 automatic, 1 PlayStation, 2 Xbox
 static void Say(const char* f, ...) { if (!out || InterlockedIncrement(&lines) > 400) return; SYSTEMTIME t; GetLocalTime(&t); fprintf(out, "%02d:%02d:%02d ", t.wHour, t.wMinute, t.wSecond); va_list a; va_start(a, f); vfprintf(out, f, a); va_end(a); fputc('\n', out); fflush(out); }
 
@@ -68,7 +68,8 @@ static DWORD WINAPI Watch(void*) {
 
 // --- the controller itself ---
 struct Gamepad { uint16_t buttons; uint8_t lt, rt; int16_t lx, ly, rx, ry; }; struct XState { uint32_t packet; Gamepad pad; }; struct XVibration { uint16_t left, right; }; struct XCaps { uint8_t type, subType; uint16_t flags; Gamepad pad; XVibration vibration; };
-static SRWLOCK padLock = SRWLOCK_INIT; static Gamepad pad; static uint8_t extras; static uint32_t packets; static volatile LONG live; static volatile LONG rumble;
+static SRWLOCK padLock = SRWLOCK_INIT; static Gamepad pad; static uint8_t extras; static uint32_t packets; static uint16_t tapped; static uint8_t tappedExtras;   // tapped: pressed since the game last asked, so a press shorter than a frame still counts. Poll hands it to one frame (frame...).
+static ULONGLONG tapTime; static uint16_t frameTapped; static uint8_t frameExtras; static volatile LONG live; static volatile LONG rumble;
 static int16_t Axis(uint8_t v, bool flip) { int a = ((int)v * 65535 / 255) - 32768; if (v == 127 || v == 128) a = 0; if (flip) a = -a; return (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); }
 static uint16_t Buttons(const uint8_t* b) {
 	static const uint16_t hat[9] = { 1, 1 | 8, 8, 2 | 8, 2, 2 | 4, 4, 1 | 4, 0 }; uint16_t o = hat[(b[0] & 15) > 8 ? 8 : b[0] & 15];
@@ -76,11 +77,11 @@ static uint16_t Buttons(const uint8_t* b) {
 	if (b[1] & 1) o |= 0x100; if (b[1] & 2) o |= 0x200; if (b[1] & 0x10) o |= 0x20; if (b[1] & 0x20) o |= 0x10; if (b[1] & 0x40) o |= 0x40; if (b[1] & 0x80) o |= 0x80;
 	return o;
 }
-static bool Parse(const uint8_t* r, bool bluetooth, Gamepad& g, uint8_t& e) {
-	const uint8_t *p, *b; uint8_t lt, rt;
+static bool Parse(const uint8_t* r, size_t n, bool bluetooth, Gamepad& g, uint8_t& e) {
+	const uint8_t *p, *b; uint8_t lt, rt; if (n < (r[0] == 0x31 ? 12u : bluetooth ? 10u : 11u)) return false;
 	if (r[0] == 0x31 && bluetooth) p = r + 2; else if (r[0] == 1) p = r + 1; else return false;
 	if (r[0] == 1 && bluetooth) b = p + 4, lt = p[7], rt = p[8]; else b = p + 7, lt = p[4], rt = p[5];
-	g = { Buttons(b), lt, rt, Axis(p[0], false), Axis(p[1], true), Axis(p[2], false), Axis(p[3], true) }; uint8_t x = b[2]; e = (x >> 6 & 1) | (x >> 7 & 1) << 1 | (x >> 4 & 1) << 2 | (x >> 5 & 1) << 3 | (x >> 1 & 1) << 4; return true;
+	g = { Buttons(b), lt, rt, Axis(p[0], false), Axis(p[1], true), Axis(p[2], false), Axis(p[3], true) }; uint8_t x = b[2]; if (r[0] == 1 && bluetooth) x &= 3; e = (x >> 6 & 1) | (x >> 7 & 1) << 1 | (x >> 4 & 1) << 2 | (x >> 5 & 1) << 3 | (x >> 1 & 1) << 4; return true;
 }
 static void Copies(Gamepad& g, uint8_t& e) {
 	static const uint16_t as[17] = { 0, 0x1000, 0x2000, 0x4000, 0x8000, 0x100, 0x200, 0, 0, 0x40, 0x80, 1, 2, 4, 8, 0x20, 0x10 };                       // cross circle square triangle L1 R1 L2 R2 L3 R3 up down left right create options
@@ -104,30 +105,50 @@ static HANDLE Open(bool& bluetooth, bool& edge) {
 	}
 	delete[] b; return got;
 }
-static bool Finish(HANDLE h, OVERLAPPED& o, DWORD ms) { DWORD k; if (WaitForSingleObject(o.hEvent, ms) == WAIT_OBJECT_0) return GetOverlappedResult(h, &o, &k, FALSE); CancelIoEx(h, &o); GetOverlappedResult(h, &o, &k, TRUE); return false; }
+static bool Finish(HANDLE h, OVERLAPPED& o, DWORD ms, DWORD& k) { k = 0; if (WaitForSingleObject(o.hEvent, ms) == WAIT_OBJECT_0) return GetOverlappedResult(h, &o, &k, FALSE); CancelIoEx(h, &o); GetOverlappedResult(h, &o, &k, TRUE); return false; }
+static bool InFront();
+static void Take(const Gamepad& g, uint8_t e, bool front) {
+	AcquireSRWLockExclusive(&padLock); if (memcmp(&pad, &g, sizeof g)) packets++; if (front) { uint16_t b = g.buttons & ~pad.buttons; uint8_t x = e & ~extras; tapped |= b; tappedExtras |= x; if (b || x) tapTime = GetTickCount64(); } pad = g; extras = e; ReleaseSRWLockExclusive(&padLock);
+}
+// Taps older than a quarter second (a loading screen) are dropped. Returns the extra buttons for this frame.
+static uint8_t NextFrame() {
+	AcquireSRWLockExclusive(&padLock); const uint16_t b = frameTapped; const uint8_t x = frameExtras; const bool fresh = GetTickCount64() - tapTime < 250; frameTapped = fresh ? tapped : 0; frameExtras = fresh ? tappedExtras : 0; tapped = 0; tappedExtras = 0;
+	if (b != frameTapped || x != frameExtras) packets++; const uint8_t is = extras | frameExtras; ReleaseSRWLockExclusive(&padLock); return is;
+}
+static void Release() { AcquireSRWLockExclusive(&padLock); pad = {}; extras = 0; tapped = frameTapped = 0; tappedExtras = frameExtras = 0; packets++; ReleaseSRWLockExclusive(&padLock); }
+// One read can bring several messages, oldest first: 3 or 4 of 78 bytes right after connecting over Bluetooth, normally one (about 600 a second). All are used. Returns how many were understood.
+static int TakeAll(const uint8_t* r, DWORD n, bool bluetooth, LONG& seen) {
+	int used = 0; const bool front = InFront(); const DWORD step = bluetooth ? 78 : 64;
+	for (DWORD at = 0; at < n; at += step) {
+		Gamepad g; uint8_t e; if (!Parse(r + at, n - at < step ? n - at : step, bluetooth, g, e)) continue;
+		for (int i = 0; i < 5; i++) if ((e >> i & 1) && !(seen >> i & 1)) { seen |= 1 << i; Say("first press: %s", extraName[i]); }
+		Take(g, e, front); used++;
+	}
+	return used;
+}
 static DWORD WINAPI Read(void*) {
 	static uint8_t in[600], send[600]; OVERLAPPED ro{}, wo{}; ro.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr); wo.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr); LONG seen = 0;
 	for (;; Sleep(1000)) {
 		bool bt = false, edge = false; HANDLE h = Open(bt, edge); if (!h) continue; uint8_t f[64] = { 5 };
 		bool full = !bt || HidD_GetFeature(h, f, 41); DWORD fe = full ? 0 : GetLastError();                                                                                                          // over Bluetooth this switches it to full reports, which the extra buttons need
-		Say("%s opened directly over %s", edge ? "DualSense Edge" : "DualSense", bt ? "Bluetooth" : "USB"); if (!full) Say("asking for full reports failed (error %lu)", fe); LONG sent = 0; ULONGLONG lastSend = 0; bool first = true; in[0] = 0;
+		Say("%s opened directly over %s", edge ? "DualSense Edge" : "DualSense", bt ? "Bluetooth" : "USB"); if (!full) Say("asking for full reports failed (error %lu)", fe); LONG sent = 0; ULONGLONG lastSend = 0, lastAsk = GetTickCount64(); bool first = true; DWORD got = 0, wrote, most = 0; in[0] = 0;
 		for (;;) {
 			ResetEvent(ro.hEvent); if (!ReadFile(h, in, sizeof in, nullptr, &ro) && GetLastError() != ERROR_IO_PENDING) { DWORD e = GetLastError(); if (e != ERROR_DEVICE_NOT_CONNECTED) Say("reading failed (error %lu)", e); break; }
-			if (!Finish(h, ro, 1500)) { if (bt && in[0] == 1) continue; break; } Gamepad g; uint8_t e; if (!Parse(in, bt, g, e)) continue;
-			for (int i = 0; i < 5; i++) if ((e >> i & 1) && !(seen >> i & 1)) { seen |= 1 << i; Say("first press: %s", extraName[i]); }
-			AcquireSRWLockExclusive(&padLock); if (memcmp(&pad, &g, sizeof g)) packets++; pad = g; extras = e; ReleaseSRWLockExclusive(&padLock); InterlockedExchange(&live, 1);
+			if (!Finish(h, ro, 1500, got)) { if (bt && in[0] == 1) continue; break; } if (!TakeAll(in, got, bt, seen)) continue; InterlockedExchange(&live, 1);
+			if (got > most) { most = got; Say("longest read so far: %lu bytes", got); }
+			if (bt && in[0] == 1 && GetTickCount64() - lastAsk >= 2000) { lastAsk = GetTickCount64(); f[0] = 5; HidD_GetFeature(h, f, 41); }                                     // still short messages: ask for the full ones again
 			if (first) { first = false; Say("reading it: report 0x%02x", in[0]); }
 			LONG want = InFront() ? rumble : 0; ULONGLONG now = GetTickCount64();
-			if (want != sent && now - lastSend >= 10) { DWORD n = RumbleReport(send, bt, (uint8_t)(want >> 8), (uint8_t)want); ResetEvent(wo.hEvent); lastSend = now; sent = want; if (WriteFile(h, send, n, nullptr, &wo) || GetLastError() == ERROR_IO_PENDING) { if (!Finish(h, wo, 100)) Say("rumble not accepted"); } else Say("rumble not accepted (error %lu)", GetLastError()); }
+			if (want != sent && now - lastSend >= 10) { DWORD n = RumbleReport(send, bt, (uint8_t)(want >> 8), (uint8_t)want); ResetEvent(wo.hEvent); lastSend = now; sent = want; if (WriteFile(h, send, n, nullptr, &wo) || GetLastError() == ERROR_IO_PENDING) { if (!Finish(h, wo, 100, wrote)) Say("rumble not accepted"); } else Say("rumble not accepted (error %lu)", GetLastError()); }
 		}
-		InterlockedExchange(&live, 0); CloseHandle(h); Say("controller gone");
+		InterlockedExchange(&live, 0); Release(); CloseHandle(h); Say("controller gone");
 	}
 }
 static bool Direct() { return live && ps; }
 typedef DWORD (WINAPI *GetState_t)(DWORD, XState*); typedef DWORD (WINAPI *SetState_t)(DWORD, XVibration*); typedef DWORD (WINAPI *GetCaps_t)(DWORD, DWORD, XCaps*); static GetState_t realGet; static SetState_t realSet; static GetCaps_t realCaps;
 static DWORD WINAPI GetState(DWORD user, XState* s) {
 	if (!Direct()) return realGet(user, s); if (user || !s) return ERROR_DEVICE_NOT_CONNECTED; uint8_t e;
-	AcquireSRWLockShared(&padLock); s->packet = packets; s->pad = pad; e = extras; ReleaseSRWLockShared(&padLock); if (InFront()) Copies(s->pad, e); else s->pad = {}; return 0;
+	AcquireSRWLockShared(&padLock); s->packet = packets; s->pad = pad; s->pad.buttons |= frameTapped; e = extras | frameExtras; ReleaseSRWLockShared(&padLock); if (InFront()) Copies(s->pad, e); else s->pad = {}; return 0;
 }
 static DWORD WINAPI SetState(DWORD user, XVibration* v) { if (!Direct()) return realSet(user, v); if (user || !v) return ERROR_DEVICE_NOT_CONNECTED; InterlockedExchange(&rumble, (v->left >> 8) << 8 | v->right >> 8); return 0; }
 static DWORD WINAPI GetCaps(DWORD user, DWORD flags, XCaps* c) { if (!Direct()) return realCaps(user, flags, c); if (user || !c) return ERROR_DEVICE_NOT_CONNECTED; *c = { 1, 1, 0, { 0xF3FF, 255, 255, 32767, 32767, 32767, 32767 }, { 65535, 65535 } }; return 0; }
@@ -136,7 +157,7 @@ static DWORD WINAPI GetCaps(DWORD user, DWORD flags, XCaps* c) { if (!Direct()) 
 constexpr uint32_t kExtraId[5] = { 0x0400, 0x0800, 0x000D, 0x000E, 0x000F };                                                                                     // the same numbers as in gamepad.txt and controlmap.txt
 typedef void (*Poll_t)(void* device, float dt); typedef void (*Button_t)(void* device, uint32_t id, float dt, bool was, bool is); static Poll_t nextPoll; static Button_t button; static volatile LONG clearing; static bool Remapping();
 static void Poll(void* device, float dt) {
-	static uint8_t was; uint8_t is = 0; Gamepad g{}; if (Direct() && InFront()) { AcquireSRWLockShared(&padLock); is = extras; ReleaseSRWLockShared(&padLock); Copies(g, is); }
+	static uint8_t was; Gamepad g{}; uint8_t is = NextFrame(); if (Direct() && InFront()) Copies(g, is); else is = 0;
 	if (InterlockedExchange(&clearing, 0)) { if (Remapping()) { button(device, 0xFF, dt, false, true); Say("cleared a button on the Controls page"); } else Say("clearing: the game wasn't waiting for a button"); }
 	for (int i = 0; i < 5; i++) if ((was | is) >> i & 1) button(device, kExtraId[i], dt, was >> i & 1, is >> i & 1);
 	was = is; nextPoll(device, dt);                                                                                                                      // last: this may delete the device
@@ -269,7 +290,7 @@ static void TwoButtons(uint8_t* g) {
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor || skse->runtimeVersion != kRuntime17) return false; wchar_t p[MAX_PATH]; if (SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p) == S_OK) { wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\EdgeBinder.log"); out = _wfopen(p, L"w"); }
 	uint8_t* g = (uint8_t*)GetModuleHandleW(nullptr); static const uint8_t body[] = { 0x48, 0x8B, 0xC4, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x70 };
-	GetModuleFileNameW(nullptr, settings, MAX_PATH - 60); wcscpy(wcsrchr(settings, L'\\') + 1, L"Data\\SKSE\\Plugins\\EdgeBinder.txt"); Say("EdgeBinder 1.5.0"); ReadChoice(); if (memcmp(g + 0x116EF00, body, sizeof body) || g[0x116EEF4] != 0xE9 || g[0x117016B] != 0xE8) { Say("OFF: the game's code isn't as expected"); return true; }
+	GetModuleFileNameW(nullptr, settings, MAX_PATH - 60); wcscpy(wcsrchr(settings, L'\\') + 1, L"Data\\SKSE\\Plugins\\EdgeBinder.txt"); Say("EdgeBinder 1.5.1"); ReadChoice(); if (memcmp(g + 0x116EF00, body, sizeof body) || g[0x116EEF4] != 0xE9 || g[0x117016B] != 0xE8) { Say("OFF: the game's code isn't as expected"); return true; }
 	uint8_t* s = Near(g + 0x116EF00); if (!s) { Say("OFF: no room for the hook"); return true; }
 	bool a = Redirect(g + 0x116EEF4, 0xE9, s, (void*)Tell1, next1), b = Redirect(g + 0x117016B, 0xE8, s + 32, (void*)Tell2, next2); Say("hooks: %s, %s", a ? "ready" : "OFF", b ? "ready" : "OFF");
 	void **slots = (void**)(g + 0x17C8C40), **table = (void**)(g + 0x1A3D778) + 2; static const uint8_t press[] = { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10 }; DWORD old;
