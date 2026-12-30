@@ -5,7 +5,7 @@ Everyday underwear for the people of Skyrim, collected from several mods and mad
 With all the mods below you get 100 women's sets, 39 men's boxers and 108 single pieces to mix yourself.
 
 - When you take someone's clothes, they have underwear on. Women get women's sets, men get boxers, and one person in ten goes without.
-- Everyone gets a random design, picked from the whole collection.
+- Everyone has a set of their own, picked from the whole collection. It stays the same through reloads, inventory resets and new games.
 - Underwear stays on under clothes and armor, and is hidden there so it doesn't poke through. This works for you, followers and everyone else.
 - Every item has its own inventory picture, in its own color. A set's picture shows the top and the bottom.
 - The women's pieces fit the CBBE 3BA body and follow body changes from OBody or RaceMenu.
@@ -94,7 +94,7 @@ You can add any set that has a separate top and bottom model for your body.
 
 4. Run `python build.py collect` and install the new zip over the old one.
 
-The set joins the random mix, gets under-clothes hiding, and shows up as a set and as two single pieces. The script moves it to the right equipment slots and makes the pictures. If it can't make a picture, add `"top_picture"` and `"bottom_picture"` with the mod's own ground models, which often end in `_gnd.nif`.
+The set joins the mix, so some people now wear it and everyone else keeps their own. It gets under-clothes hiding, and shows up as a set and as two single pieces. The script moves it to the right equipment slots and makes the pictures. If it can't make a picture, add `"top_picture"` and `"bottom_picture"` with the mod's own ground models, which often end in `_gnd.nif`.
 
 Good to know:
 
@@ -111,7 +111,7 @@ To only **hide** another mod's pieces under clothes, you don't need the script. 
 - **Nobody gets this underwear:** look in `Documents/My Games/Skyrim Special Edition/SKSE/UnderwearBySex.log`. It should count your sets and end with `ready`. No log means the plugin didn't load, usually because of the game version.
 - **People have the plain underwear of Underwear.dll:** Smallclothes doesn't win over it, see step 3.
 - **A missing or purple item:** run `python build.py check`. It looks for every model and texture.
-- **`resetinventory` does nothing:** click the person in the console first, so their name or number shows. They get their outfit back, and a new random set when you take their clothes again.
+- **`resetinventory` does nothing:** click the person in the console first, so their name or number shows. They get their outfit back, and their own set again when you take their clothes.
 
 ## Known limits
 

@@ -1,6 +1,6 @@
 // Underwear By Sex - SKSE plugin for Skyrim Special Edition 1.7.104. Works together with Underwear.dll.
 // 1. Underwear.dll puts underwear on people whose clothes the player takes, but picks from one list for everybody. If the person already
-//    carries something from its list, it uses that instead. So just before it looks, this adds one item made for that person's sex.
+//    carries something from its list, it uses that instead. So just before it looks, this adds one item made for that person's sex. Everyone has a fixed set of their own.
 // 2. Men can't put on the women's underwear and women can't put on the boxers. The player gets a message; anyone who isn't a follower gets
 //    the right kind instead.
 // 3. A full set sits in the body slot, where clothes go. The player's sets are swapped for a version that goes on under clothes.
@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
+#include <cctype>
+#include <cmath>
 #include <string>
 #include <vector>
 #include <map>
@@ -66,10 +68,17 @@ template <class F> static void* Carried(void* actor, F want) {      // the first
 	}
 	return nullptr;
 }
-static uint32_t Random(uint32_t n) { static uint64_t s = GetTickCount64() * 0x9E3779B97F4A7C15ull | 1; s ^= s << 13; s ^= s >> 7; s ^= s << 17; return n ? (uint32_t)((s >> 20) % n) : 0; }
-static void* Pick(int sex, bool mayBeNothing) {
-	if (mayBeNothing && nothing && noneIn > 0 && Random(noneIn) == 0) return nothing;
-	int all = 0; for (Item& i : items[sex]) if (i.form) all += i.weight; int r = (int)Random(all); for (Item& i : items[sex]) if (i.form && (r -= i.weight) < 0) return i.form; return nullptr;
+// Everyone has their own fixed set: the pick follows from who they are, so it survives reloads, inventory resets and restarts.
+// The load order number is left out of the ID, so moving mods around doesn't change anyone. Each set gets its own draw for this person
+// and the lowest wins, so adding a set to the list only changes the people who get the new one.
+static double Draw(void* actor, const char* name) {   // between 0 and 1, always the same for this person and this name
+	uint32_t id = At<uint32_t>(actor, 0x14); if (id >> 24 == 0xFE) id &= 0xFFF; else if (id >> 24 != 0xFF) id &= 0xFFFFFF;
+	uint64_t h = 0xCBF29CE484222325ull; for (const char* c = name; *c; c++) h = (h ^ (uint8_t)tolower((uint8_t)*c)) * 0x100000001B3ull;
+	h += id * 0x9E3779B97F4A7C15ull; h = (h ^ h >> 30) * 0xBF58476D1CE4E5B9ull; h = (h ^ h >> 27) * 0x94D049BB133111EBull; h ^= h >> 31; return ((h >> 11) + 0.5) / 9007199254740992.0;
+}
+static void* Pick(void* actor, int sex, bool mayBeNothing) {
+	if (mayBeNothing && nothing && noneIn > 0 && Draw(actor, "no underwear") * noneIn < 1) return nothing;
+	void* best = nullptr; double low = 0; for (Item& i : items[sex]) if (i.form) { double d = -log(Draw(actor, i.name.c_str())) / i.weight; if (!best || d < low) { best = i.form; low = d; } } return best;
 }
 static void Give(void* actor, void* form) { (*(void (***)(void*, void*, void*, int32_t, void*))actor)[0x5A](actor, form, nullptr, 1, nullptr); }      // AddObjectToContainer
 
@@ -84,7 +93,7 @@ static void BeforeRemove(void* actor, void* form, void* to) {
 	if (!ready || !actor || !form || !to || At<uint32_t>(to, 0x14) != 0x14 || At<uint8_t>(form, 0x1A) != kArmor || !(At<uint32_t>(form, 0x1B8) & 4) || form == nothing || MadeFor(Name(form)) != kEither) return;
 	int sex = Sex(actor); if (sex == kEither || Follower(actor) || !Person(actor) || (*(bool (***)(void*))actor)[0x5E](actor)) return;                    // 0x5E: a child
 	void** holder = (*(void** (***)(void*))actor)[0x7F](actor); void* biped = holder ? *holder : nullptr; if (!biped || At<void*>(biped, 0x10 + 2 * 0x78) != form) return;       // wearing it on the body
-	if (Right(actor, sex)) return; void* f = Pick(sex, true); if (!f) return;
+	if (Right(actor, sex)) return; void* f = Pick(actor, sex, true); if (!f) return;
 	Log("%08X (%s) loses %s, gets %s", At<uint32_t>(actor, 0x14), sex ? "woman" : "man", Name(form), Name(f)); Give(actor, f);
 }
 static void* RemoveItem(void* actor, void* ret, void* form, int32_t count, uint32_t why, void* extra, void* to, const void* at, const void* turn) {
@@ -111,7 +120,7 @@ static void Equip(void* manager, void* actor, void* form, void* extra, uint32_t 
 		if (sex != kEither && made != sex) {
 			bool player = At<uint32_t>(actor, 0x14) == 0x14; if (player || Follower(actor)) { Tell(actor, form, sex, player); return; }
 			if (!WholeSet(n) || !ready || At<void**>(actor, 0) != characterVt) return;
-			void* f = Carried(actor, [sex](void* c) { const char* m = Name(c); return WholeSet(m) && MadeFor(m) == sex; }); if (!f) { f = Pick(sex, false); if (!f) return; Give(actor, f); }
+			void* f = Carried(actor, [sex](void* c) { const char* m = Name(c); return WholeSet(m) && MadeFor(m) == sex; }); if (!f) { f = Pick(actor, sex, false); if (!f) return; Give(actor, f); }
 			Log("%08X (%s) had %s, wears %s", At<uint32_t>(actor, 0x14), sex ? "woman" : "man", n, Name(f)); tasks->AddTask(new AwayTask(At<uint32_t>(actor, 0x14), form)); form = f; extra = nullptr;
 		} else if (made == kWoman && ready && At<uint32_t>(actor, 0x14) == 0x14) {              // the player's own: goes on under the clothes
 			void* u = Under(form); if (u) { if (!Carried(actor, [u](void* c) { return c == u; })) { Give(actor, u); EnterCriticalSection(&lock); paid[form]++; LeaveCriticalSection(&lock); } Log("you wear %s under your clothes", n); form = u; extra = nullptr; }
@@ -184,7 +193,7 @@ static bool HookEquip(uint8_t* at) {              // its first two instructions 
 #ifndef TEST
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor || skse->runtimeVersion != kRuntime17) return false; InitializeCriticalSection(&lock);
-	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\UnderwearBySex.log"); logFile = _wfopen(p, L"w"); Log("Underwear By Sex 1.1.0");
+	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\UnderwearBySex.log"); logFile = _wfopen(p, L"w"); Log("Underwear By Sex 1.2.0");
 	base = (uint8_t*)GetModuleHandleW(nullptr); auto* nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew); end = base + nt->OptionalHeader.SizeOfImage;
 	uint32_t vt = Address(207886), find = Address(14617), equip = Address(38894), box = Address(52269), pl = Address(403521), u = Address(400327), mg = Address(400636); if (!vt || !find || !equip || !box || !pl || !u || !mg) { Log("Address Library entry not found, not loading"); return false; }
 	characterVt = (void**)(base + vt); playerPtr = (void**)(base + pl); uiPtr = (void**)(base + u); managerPtr = (void**)(base + mg); FindForm = (void* (*)(uint32_t))(base + find); ShowBox = (decltype(ShowBox))(base + box);

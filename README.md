@@ -16,7 +16,7 @@ Source for my Skyrim Special Edition mods, one folder per mod. Most are small SK
 | [`NPCHeights`](NPCHeights) | Gives people natural height variety, plus a height slider for you | 1.1.0 | MIT |
 | [`PlantsStayVisible`](PlantsStayVisible) | Stops tall plants vanishing while they are still on screen | 1.0.0 | MIT |
 | [`SmoothLensFlare`](SmoothLensFlare) | Fades the sun's lens flare near the screen edge instead of cutting it off in one frame | 1.0.0 | MIT |
-| [`Smallclothes`](Smallclothes) | Everyday underwear for everyone, built on your own computer from several Nexus mods, with a guide for adding more. Includes Underwear Under Clothes | 1.0.0 | MIT |
+| [`Smallclothes`](Smallclothes) | Everyday underwear for everyone, built on your own computer from several Nexus mods, with a guide for adding more. Includes Underwear Under Clothes | 1.1.0 | MIT |
 | [`QuietHUD`](QuietHUD) | Health, magicka and stamina bars fade as soon as they are full; optional hidden crosshair that comes back while you aim | 1.1.0 | MIT |
 | [`PlaySkyrim`](PlaySkyrim) | Starts modded Skyrim through a portable Mod Organizer 2 without showing it, then closes it | 1.0.0 | MIT |
 | [`FasterStart`](FasterStart) | Unfinished experiment for a shorter wait at startup; does nothing useful yet | 0.1.0 | MIT |
