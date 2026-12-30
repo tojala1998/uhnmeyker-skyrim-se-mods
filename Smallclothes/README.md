@@ -5,7 +5,7 @@ Everyday underwear for the people of Skyrim, collected from several mods and mad
 With all the mods below you get 100 women's sets, 39 men's boxers and 108 single pieces to mix yourself.
 
 - When you take someone's clothes, they have underwear on. Women get women's sets, men get boxers, and one person in ten goes without.
-- Everyone has a set of their own, picked from the whole collection. It stays the same through reloads, inventory resets and new games.
+- Everyone has a set of their own, picked from the whole collection. It stays the same through reloads and inventory resets, and every new game shuffles who wears what.
 - Underwear stays on under clothes and armor, and is hidden there so it doesn't poke through. This works for you, followers and everyone else.
 - Every item has its own inventory picture, in its own color. A set's picture shows the top and the bottom.
 - The women's pieces fit the CBBE 3BA body and follow body changes from OBody or RaceMenu.

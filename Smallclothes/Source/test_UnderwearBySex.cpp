@@ -71,6 +71,14 @@ int main() {
 	std::map<void*, int> times; int moved = 0, other = 0, wrongWay = 0; void* before[20000]; for (int i = 0; i < 20000; i++) { before[i] = pick(0x10000 + i, 1); times[before[i]]++; Is(pick(0x10000 + i, 1) == before[i], "same person, same set"); }
 	for (int i = 0; i < 500; i++) { Is(pick(0x05010000 + i, 1) == pick(0x2A010000 + i, 1), "load order doesn't matter"); Is(pick(0xFE001800 + i, 1) == pick(0xFE0C3800 + i, 1), "nor for light plugins"); if (pick(0xFF000800 + i, 1) != pick(0xFF000801 + i, 1)) other++; } Is(other > 400, "neighbors differ");
 	for (auto& t : times) if (t.first != none) Is(t.second > 110 && t.second < 250, "sets are spread evenly");
+	// a new game shuffles, the save remembers, old saves keep the plain order
+	static std::vector<uint32_t> file; static bool read; static Saver sv{}; sv.WriteRecord = [](uint32_t t, uint32_t v, const void* d, uint32_t n) { file = { t, v, n, *(const uint32_t*)d }; read = false; return true; };
+	sv.GetNextRecordInfo = [](uint32_t* t, uint32_t* v, uint32_t* n) { if (read || file.empty()) return false; *t = file[0]; *v = file[1]; *n = file[2]; read = true; return true; }; sv.ReadRecordData = [](void* d, uint32_t n) { memcpy(d, &file[3], 4); return n; };
+	std::set<uint32_t> numbers; double sameSets = 0; for (int g = 0; g < 20; g++) {
+		NewShuffle(); numbers.insert(shuffle); uint32_t mine = shuffle; std::vector<void*> now; int nude = 0; for (int i = 0; i < 2000; i++) { now.push_back(pick(0x10000 + i, 1)); sameSets += now[i] == before[i]; nude += now[i] == none; } Is(nude > 130 && nude < 270, "one in ten in every game");
+		OnSave(&sv); shuffle = 0; OnLoad(&sv); Is(shuffle == mine, "the save remembers"); for (int i = 0; i < 2000; i++) Is(pick(0x10000 + i, 1) == now[i], "same after a reload"); }
+	Is(numbers.size() == 20, "every game its own number"); Is(sameSets / 40000 < .04, "games differ"); printf("same set in another game: %.1f%%\n", sameSets / 400);
+	file.clear(); shuffle = 0; OnLoad(&sv); Is(shuffle == 0 && pick(0x10000, 1) == before[0], "old saves");
 	void* extra = Thing("Undergarments - Extra", 0x9000); items[1].push_back({ 0, 2, "Undergarments - Extra", extra, 0, nullptr }); for (int i = 0; i < 20000; i++) { void* f = pick(0x10000 + i, 1); if (f != before[i]) { moved++; if (f != extra) wrongWay++; } } Is(moved > 110 && moved < 250 && !wrongWay, "a new set only changes who gets it");
 	items[1].back().weight = 20; int heavy = 0; for (int i = 0; i < 20000; i++) heavy += pick(0x10000 + i, 1) == extra; Is(heavy > 1450 && heavy < 1850, "heavier sets come up more often"); items[1].pop_back();
 	printf("%d checks, %d failed\n", checks, bad); return bad;

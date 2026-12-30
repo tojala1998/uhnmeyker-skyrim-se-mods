@@ -1,6 +1,6 @@
 // Underwear By Sex - SKSE plugin for Skyrim Special Edition 1.7.104. Works together with Underwear.dll.
 // 1. Underwear.dll puts underwear on people whose clothes the player takes, but picks from one list for everybody. If the person already
-//    carries something from its list, it uses that instead. So just before it looks, this adds one item made for that person's sex. Everyone has a fixed set of their own.
+//    carries something from its list, it uses that instead. So just before it looks, this adds one item made for that person's sex. Everyone has a fixed set of their own, shuffled once for each new game.
 // 2. Men can't put on the women's underwear and women can't put on the boxers. The player gets a message; anyone who isn't a follower gets
 //    the right kind instead.
 // 3. A full set sits in the body slot, where clothes go. The player's sets are swapped for a version that goes on under clothes.
@@ -68,18 +68,30 @@ template <class F> static void* Carried(void* actor, F want) {      // the first
 	}
 	return nullptr;
 }
-// Everyone has their own fixed set: the pick follows from who they are, so it survives reloads, inventory resets and restarts.
+// Everyone has their own fixed set: the pick follows from who they are and from a number made when the game was started, which is stored
+// with the save (SKSE's .skse file). So it survives reloads, inventory resets and restarts, and differs between playthroughs.
+// Saves from before 1.3 have no number and use 0.
 // The load order number is left out of the ID, so moving mods around doesn't change anyone. Each set gets its own draw for this person
 // and the lowest wins, so adding a set to the list only changes the people who get the new one.
+static uint32_t shuffle;
 static double Draw(void* actor, const char* name) {   // between 0 and 1, always the same for this person and this name
 	uint32_t id = At<uint32_t>(actor, 0x14); if (id >> 24 == 0xFE) id &= 0xFFF; else if (id >> 24 != 0xFF) id &= 0xFFFFFF;
 	uint64_t h = 0xCBF29CE484222325ull; for (const char* c = name; *c; c++) h = (h ^ (uint8_t)tolower((uint8_t)*c)) * 0x100000001B3ull;
-	h += id * 0x9E3779B97F4A7C15ull; h = (h ^ h >> 30) * 0xBF58476D1CE4E5B9ull; h = (h ^ h >> 27) * 0x94D049BB133111EBull; h ^= h >> 31; return ((h >> 11) + 0.5) / 9007199254740992.0;
+	h += id * 0x9E3779B97F4A7C15ull; h ^= shuffle * 0xD6E8FEB86659FD93ull; h = (h ^ h >> 30) * 0xBF58476D1CE4E5B9ull; h = (h ^ h >> 27) * 0x94D049BB133111EBull; h ^= h >> 31; return ((h >> 11) + 0.5) / 9007199254740992.0;
 }
 static void* Pick(void* actor, int sex, bool mayBeNothing) {
 	if (mayBeNothing && nothing && noneIn > 0 && Draw(actor, "no underwear") * noneIn < 1) return nothing;
 	void* best = nullptr; double low = 0; for (Item& i : items[sex]) if (i.form) { double d = -log(Draw(actor, i.name.c_str())) / i.weight; if (!best || d < low) { best = i.form; low = d; } } return best;
 }
+struct Saver { uint32_t version; void (*SetUniqueID)(uint32_t, uint32_t); void (*SetRevert)(uint32_t, void (*)(Saver*)); void (*SetSave)(uint32_t, void (*)(Saver*)); void (*SetLoad)(uint32_t, void (*)(Saver*)); void (*SetFormDelete)(uint32_t, void (*)(uint64_t));
+	bool (*WriteRecord)(uint32_t, uint32_t, const void*, uint32_t); bool (*OpenRecord)(uint32_t, uint32_t); bool (*WriteRecordData)(const void*, uint32_t); bool (*GetNextRecordInfo)(uint32_t*, uint32_t*, uint32_t*); uint32_t (*ReadRecordData)(void*, uint32_t); };
+static void NewShuffle() {                        // a new game
+	FILETIME t; GetSystemTimeAsFileTime(&t); LARGE_INTEGER q; QueryPerformanceCounter(&q); uint64_t h = ((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) + (uint64_t)q.QuadPart * 0x9E3779B97F4A7C15ull;
+	h = (h ^ h >> 30) * 0xBF58476D1CE4E5B9ull; h = (h ^ h >> 27) * 0x94D049BB133111EBull; shuffle = (uint32_t)(h >> 32) | 1; Log("new game: sets are shuffled (%08X)", shuffle);
+}
+static void OnSave(Saver* s) { if (!s->WriteRecord('SHUF', 1, &shuffle, 4)) Log("the shuffle couldn't be saved"); }
+static void OnLoad(Saver* s) { uint32_t type, version, size, n; while (s->GetNextRecordInfo(&type, &version, &size)) if (type == 'SHUF' && version == 1 && size == 4 && s->ReadRecordData(&n, 4) == 4) { shuffle = n; Log("save loaded, shuffle %08X", shuffle); } }
+static void OnRevert(Saver*) {}
 static void Give(void* actor, void* form) { (*(void (***)(void*, void*, void*, int32_t, void*))actor)[0x5A](actor, form, nullptr, 1, nullptr); }      // AddObjectToContainer
 
 static void TakeAway(void* actor, void* form, int count) {
@@ -175,7 +187,7 @@ static void Start() {                             // the game's data is loaded a
 	void** slot = characterVt + 0x56; DWORD old; if (!VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return; nextRemove = (RemoveItem_t)*slot; *slot = (void*)RemoveItem; VirtualProtect(slot, 8, old, &old); ready = true; CloseHandle(CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr)); Log("ready");
 }
 struct StartTask : TaskDelegate { void Run() override { Start(); } void Dispose() override { delete this; } };
-static void OnMessage(Message* m) { if ((m->type == 3 && m->data) || m->type == 7) inGame = 1; if (m->type == 8) tasks->AddTask(new StartTask); }       // one step later than Underwear.dll, so this one comes first
+static void OnMessage(Message* m) { if (m->type == 2) shuffle = 0; if (m->type == 7) NewShuffle(); if ((m->type == 3 && m->data) || m->type == 7) inGame = 1; if (m->type == 8) tasks->AddTask(new StartTask); }       // one step later than Underwear.dll, so this one comes first
 
 static uint32_t Address(uint32_t id) {           // Address Library, format 5: 96-byte header, then one 32-bit offset per id
 	wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH); wchar_t* s = wcsrchr(p, L'\\'); if (!s) return 0; wcscpy(s + 1, L"Data\\SKSE\\Plugins\\versionlib-1-7-104-0.bin");
@@ -193,12 +205,13 @@ static bool HookEquip(uint8_t* at) {              // its first two instructions 
 #ifndef TEST
 extern "C" __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
 	if (skse->isEditor || skse->runtimeVersion != kRuntime17) return false; InitializeCriticalSection(&lock);
-	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\UnderwearBySex.log"); logFile = _wfopen(p, L"w"); Log("Underwear By Sex 1.2.0");
+	wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_PERSONAL, nullptr, SHGFP_TYPE_CURRENT, p); wcscat(p, L"\\My Games\\Skyrim Special Edition\\SKSE\\UnderwearBySex.log"); logFile = _wfopen(p, L"w"); Log("Underwear By Sex 1.3.0");
 	base = (uint8_t*)GetModuleHandleW(nullptr); auto* nt = (IMAGE_NT_HEADERS*)(base + ((IMAGE_DOS_HEADER*)base)->e_lfanew); end = base + nt->OptionalHeader.SizeOfImage;
 	uint32_t vt = Address(207886), find = Address(14617), equip = Address(38894), box = Address(52269), pl = Address(403521), u = Address(400327), mg = Address(400636); if (!vt || !find || !equip || !box || !pl || !u || !mg) { Log("Address Library entry not found, not loading"); return false; }
 	characterVt = (void**)(base + vt); playerPtr = (void**)(base + pl); uiPtr = (void**)(base + u); managerPtr = (void**)(base + mg); FindForm = (void* (*)(uint32_t))(base + find); ShowBox = (decltype(ShowBox))(base + box);
 	tasks = (Tasks*)skse->QueryInterface(4); auto* msg = (Messaging*)skse->QueryInterface(5); if (!tasks || !msg || !ReadList()) return false;
 	if (!msg->RegisterListener(skse->GetPluginHandle(), "SKSE", OnMessage)) return false;
+	if (auto* s = (Saver*)skse->QueryInterface(3)) { uint32_t me = skse->GetPluginHandle(); s->SetUniqueID(me, 'UwBS'); s->SetRevert(me, OnRevert); s->SetSave(me, OnSave); s->SetLoad(me, OnLoad); } else Log("no storage: every game uses the same sets");
 	Log(HookEquip(base + equip) ? "the wrong kind can't be worn" : "couldn't connect to the equip code, the wrong kind can still be worn"); return true;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) { if (why == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(h); return TRUE; }
