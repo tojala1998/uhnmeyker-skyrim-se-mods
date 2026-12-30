@@ -1,0 +1,15 @@
+{
+  "downloads": "C:/Games/Mod Organizer 2/downloads",
+  "bodyslide": [
+    "C:/Games/Mod Organizer 2/mods/BodySlide and Outfit Studio",
+    "C:/Games/Mod Organizer 2/mods/Caliente's Beautiful Bodies Enhancer - CBBE",
+    "C:/Games/Mod Organizer 2/mods/CBBE 3BA (3BBB)"
+  ],
+  "game_data": "C:/Program Files (x86)/Steam/steamapps/common/Skyrim Special Edition/Data",
+  "work": "C:/SmallclothesWork",
+  "leave_out": [],
+  "body_presets": [],
+  "build_preset": "- Zeroed Sliders -",
+  "goes_without_one_in": 10,
+  "extra_sets": []
+}

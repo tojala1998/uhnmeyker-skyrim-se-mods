@@ -13,6 +13,7 @@ MODS = {
     'VolumeMixer': (('VolumeMixer.esp', 'menu', 'Volume Mixer', 'VolumeMixerMenuScript', 'zzzVolumeMixerQuest'), ['VolumeMixerMenuScript'], ['VolumeMixer.txt']),
     'NPCHeights': (('NPC Heights.esp', 'menu', 'NPC Heights', 'NPCHeightsMenuScript', None), ['NPCHeightsMenuScript'], ['NPCHeights.txt']),
     'ShieldComesOffWithWeapon': (('Shield Comes Off With Weapon.esp', 'alias', 'Shield Comes Off With Weapon', 'ShieldComesOffWithWeapon', None), ['ShieldComesOffWithWeapon'], []),
+    'Smallclothes': (('Smallclothes Settings.esp', 'menu', 'Smallclothes', 'UWHiderMenuScript', 'zzzUWHiderMenuQuest'), ['UWHiderMenuScript'], ['UnderwearUnderClothes.txt']),
     'DLSSSteps': (None, [], ['DLSSSteps.txt']), 'QuicksaveHistory': (None, [], ['QuicksaveHistory.ini']), 'SaveOnAltF4': (None, [], []), 'PlantsStayVisible': (None, [], []), 'SmoothLensFlare': (None, [], []), 'PlaySkyrim': (None, [], []) }
 
 def run(cmd, cwd, env=None):
@@ -39,7 +40,10 @@ def build(mod):
             run([L['papyrus'], os.path.join(w, s + '.psc'), '-f=' + L['flags'], '-i=' + ';'.join([w] + L['imports']), '-o=' + t], t); files[f'Scripts/{s}.pex'] = clean(open(os.path.join(t, s + '.pex'), 'rb').read()); files[f'Source/Scripts/{s}.psc'] = open(os.path.join(w, s + '.psc'), 'rb').read()
         for s in settings: files[P + s] = open(os.path.join(w, s), 'rb').read()
         if esp: files[esp[0]] = plugin(*esp[1:])
-    files[f'Docs/{mod}/LICENSE.txt'] = open(os.path.join(ROOT, mod, 'LICENSE'), 'rb').read(); files[f'Docs/{mod}/README.md'] = page.encode()
+    if mod == 'Smallclothes':       # not a mod to install, but the kit that makes one: our own files go in Mod/, the script in Build/
+        files = {'Mod/' + f: d for f, d in files.items()}; b = os.path.join(ROOT, mod, 'Build')
+        files.update({'Build/' + f: open(os.path.join(b, f), 'rb').read() for f in os.listdir(b) if f.endswith('.py') or f == 'settings.example.json'}); files['README.md'] = page.encode(); files['LICENSE.txt'] = open(os.path.join(ROOT, mod, 'LICENSE'), 'rb').read()
+    else: files[f'Docs/{mod}/LICENSE.txt'] = open(os.path.join(ROOT, mod, 'LICENSE'), 'rb').read(); files[f'Docs/{mod}/README.md'] = page.encode()
     os.makedirs(os.path.join(ROOT, 'Release'), exist_ok=True); name = f'{mod}-{version}.zip'
     with zipfile.ZipFile(os.path.join(ROOT, 'Release', name), 'w', zipfile.ZIP_DEFLATED) as z:
         for f in sorted(files): z.writestr(zipfile.ZipInfo(f, (2026, 1, 1, 0, 0, 0)), files[f], zipfile.ZIP_DEFLATED)

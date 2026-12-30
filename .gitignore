@@ -8,3 +8,4 @@ __pycache__/
 Release/
 Tools/local.json
 *.zip
+Smallclothes/Build/settings.json
