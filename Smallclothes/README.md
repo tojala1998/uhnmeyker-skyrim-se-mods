@@ -111,7 +111,7 @@ To only **hide** another mod's pieces under clothes, you don't need the script. 
 - **Nobody gets this underwear:** look in `Documents/My Games/Skyrim Special Edition/SKSE/UnderwearBySex.log`. It should count your sets and end with `ready`. No log means the plugin didn't load, usually because of the game version.
 - **People have the plain underwear of Underwear.dll:** Smallclothes doesn't win over it, see step 3.
 - **A missing or purple item:** run `python build.py check`. It looks for every model and texture.
-- **`resetinventory` doesn't dress a dead person you looted:** the game skips the outfit for dead people whose things have changed. `resurrect` brings them back to life with their outfit.
+- **`resetinventory` does nothing:** click the person in the console first, so their name or number shows. They get their outfit back, and a new random set when you take their clothes again.
 
 ## Known limits
 
